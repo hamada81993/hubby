@@ -1,3 +1,5 @@
+import '../catalogue/price_lists_page.dart';
+import '../catalogue/product_codes_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -26,6 +28,8 @@ class MorePage extends StatelessWidget {
     final items = [
       (LucideIcons.store, context.t('nav.stores'), const StoresPage()),
       (LucideIcons.plug, Localizations.localeOf(context).languageCode == 'ar' ? 'التكاملات' : 'Integrations', const IntegrationsPage()),
+      (LucideIcons.link2, Localizations.localeOf(context).languageCode == 'ar' ? 'أكواد المنتجات' : 'Product codes', const ProductCodesPage()),
+      (LucideIcons.tags, Localizations.localeOf(context).languageCode == 'ar' ? 'قوائم الأسعار' : 'Price lists', const PriceListsPage()),
       (LucideIcons.folderTree, context.t('nav.categories'), const CategoriesPage()),
       (LucideIcons.users, context.t('nav.customers'), const CustomersPage()),
       (LucideIcons.barChart3, context.t('nav.analytics'), const AnalyticsPage()),

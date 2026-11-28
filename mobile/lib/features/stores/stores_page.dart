@@ -1,3 +1,4 @@
+import 'store_setup_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -178,6 +179,11 @@ class StoresPage extends StatelessWidget {
                   }
                 },
               ),
+            IconButton(
+              icon: const Icon(LucideIcons.slidersHorizontal, size: 18),
+              tooltip: Localizations.localeOf(context).languageCode == 'ar' ? 'إعداد: الدولة والمخازن وقائمة الأسعار' : 'Set up: country, warehouses, price list',
+              onPressed: () => openStoreSetupSheet(context, s),
+            ),
             IconButton(
               icon: const Icon(LucideIcons.refreshCw, size: 18),
               onPressed: () async {

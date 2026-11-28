@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../core/network/api_client.dart';
+import '../../core/markets.dart';
 import '../../core/platforms.dart';
 import '../../core/theme/app_palette.dart';
 import '../../shared/widgets/app_widgets.dart';
@@ -35,6 +36,7 @@ class _ConnectSheetState extends State<_ConnectSheet> {
   final _domain = TextEditingController();
   final _token = TextEditingController();
   final _secret = TextEditingController();
+  String? _market;
   bool _loading = false;
   String? _error;
 
@@ -43,9 +45,14 @@ class _ConnectSheetState extends State<_ConnectSheet> {
       setState(() => _error = 'Fill in name, ${p.domainLabel.toLowerCase()} and token.');
       return;
     }
+    if (kNeedsMarket.contains(p.id) && _market == null) {
+      setState(() => _error = 'Choose the country this store sells in.');
+      return;
+    }
     setState(() { _loading = true; _error = null; });
     try {
       await widget.parent.read<ApiClient>().dio.post('/stores/connect', data: {
+        if (kNeedsMarket.contains(p.id)) 'market': _market,
         'name': _name.text.trim(),
         'platform': p.id,
         'domain': _domain.text.trim(),
@@ -85,7 +92,21 @@ class _ConnectSheetState extends State<_ConnectSheet> {
           const SizedBox(height: 10),
           _field(_domain, p.domainLabel, hint: p.domainHint),
           const SizedBox(height: 10),
-          _field(_token, p.tokenLabel, obscure: true),
+          if (kNeedsMarket.contains(p.id)) ...[
+            DropdownButtonFormField<String>(
+              initialValue: _market,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Country this store sells in'),
+              items: [for (final m in kMarkets) DropdownMenuItem(value: m.$1, child: Text(m.$2))],
+              onChanged: (v) => setState(() => _market = v),
+            ),
+            const SizedBox(height: 10),
+          ],
+          // noon's credential is the text of its key file, which runs over many lines.
+          if (p.id == 'noon')
+            TextField(controller: _token, maxLines: 4, autocorrect: false, decoration: InputDecoration(labelText: p.tokenLabel, alignLabelWithHint: true))
+          else
+            _field(_token, p.tokenLabel, obscure: true),
           if (p.secretLabel != null) ...[
             const SizedBox(height: 10),
             _field(_secret, p.secretLabel!, obscure: true),

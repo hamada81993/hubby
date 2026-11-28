@@ -53,8 +53,9 @@ const List<PlatformMeta> kPlatforms = [
   PlatformMeta(
     id: 'noon', name: 'Noon', icon: LucideIcons.sun,
     color: Color(0xFFEAB308), auth: 'manual',
-    domainLabel: 'Store URL', domainHint: 'your-store.noon.partners',
-    tokenLabel: 'API token', help: 'noon Seller portal → Settings → API access.',
+    domainLabel: 'Project code', domainHint: 'PRJ200075',
+    tokenLabel: 'Key file contents',
+    help: 'In noon partners: Access → API Users → Add Service Account. noon downloads a .json key file. Open it, copy all of its text and paste it here (or connect from the web, where the file can be uploaded). The project code is the PRJ number beside your company name.',
   ),
   PlatformMeta(
     id: 'woocommerce', name: 'WooCommerce', icon: LucideIcons.zap,
