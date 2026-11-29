@@ -30,15 +30,9 @@ class StoreController extends Controller
      */
     public function connectOptions()
     {
-        // Config key that proves a platform's OAuth app is configured.
-        $oauthKeys = [
-            'shopify' => 'services.shopify.api_key',
-            'salla' => 'services.salla.client_id',
-            'amazon' => 'services.amazon.client_id',
-        ];
-
-        $oauthEnabled = [];
-        foreach ($oauthKeys as $platform => $key) {
+        // WooCommerce issues its own keys, so its one-click connect needs nothing from us.
+        $oauthEnabled = ['woocommerce' => true];
+        foreach (OAuthController::APP_KEY as $platform => $key) {
             $oauthEnabled[$platform] = filled(config($key));
         }
 

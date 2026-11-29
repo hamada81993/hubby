@@ -62,6 +62,7 @@ return [
     'zid' => [
         'client_id' => env('ZID_CLIENT_ID'),
         'client_secret' => env('ZID_CLIENT_SECRET'),
+        'base_url' => env('ZID_BASE_URL', 'https://api.zid.sa/v1'),
         'webhook_secret' => env('ZID_WEBHOOK_SECRET'),
     ],
 

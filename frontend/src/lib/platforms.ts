@@ -37,6 +37,10 @@ export interface PlatformMeta {
   secretOptional?: boolean;
   /** One-line hint on where the merchant finds these credentials. */
   help: string;
+  /** Numbered steps to get the credentials, [English, Arabic] each. Shown in place of `help`. */
+  steps?: [string, string][];
+  /** With one-click connect, what the merchant is told happens, [English, Arabic]. */
+  oneClick?: [string, string];
 }
 
 export const PLATFORMS: PlatformMeta[] = [
@@ -63,6 +67,7 @@ export const PLATFORMS: PlatformMeta[] = [
     domainPlaceholder: 'your-store.salla.sa',
     tokenLabel: 'Access token',
     help: 'Salla Partners portal → your app → Tokens.',
+    oneClick: ['You will sign in to Salla and approve Hubby. Nothing to copy.', 'ستسجل دخولك في سلة وتوافق على هَبّي. لا شيء تنسخه.'],
   },
   {
     id: 'amazon',
@@ -86,30 +91,39 @@ export const PLATFORMS: PlatformMeta[] = [
     domainPlaceholder: 'PRJ200075',
     tokenLabel: 'Key file',
     help: 'In noon partners: Access → API Users → Add Service Account. noon downloads a .json key file; upload it here. The project code is the PRJ number beside your company name.',
+    steps: [
+      ['Sign in to noon partners and open Access (access.noon.partners).', 'ادخل noon partners وافتح Access (access.noon.partners).'],
+      ['Go to API Users → Add Service Account. Give it a name and a role that can manage stock, prices and orders.', 'اذهب إلى API Users ← Add Service Account. اكتب اسماً واختر صلاحية تدير المخزون والأسعار والطلبات.'],
+      ['noon downloads a .json key file. Keep it safe: it is the key to your account.', 'سينزّل noon ملف مفتاح ‎.json‎. احتفظ به: هو مفتاح حسابك.'],
+      ['Your project code is the PRJ number beside your company name at the top.', 'كود المشروع هو رقم PRJ بجانب اسم شركتك في الأعلى.'],
+      ['Choose your country, type the project code and upload the file here.', 'اختر دولتك واكتب كود المشروع وارفع الملف هنا.'],
+    ],
   },
   {
     id: 'woocommerce',
     name: 'WooCommerce',
     icon: Zap,
     color: 'text-purple-600',
-    auth: 'manual',
+    auth: 'oauth',
     domainLabel: 'Store URL',
-    domainPlaceholder: 'https://yourstore.com',
+    domainPlaceholder: 'yourstore.com',
     tokenLabel: 'Consumer key',
     secretLabel: 'Consumer secret',
     help: 'WooCommerce → Settings → Advanced → REST API → Add key (Read/Write).',
+    oneClick: ['Type your store address. Your own WordPress admin will ask you to approve Hubby, then bring you back.', 'اكتب عنوان متجرك. ستطلب منك لوحة ووردبريس الموافقة على هَبّي ثم تعيدك إلى هنا.'],
   },
   {
     id: 'zid',
     name: 'Zid',
     icon: Store,
     color: 'text-orange-500',
-    auth: 'manual',
+    auth: 'oauth',
     domainLabel: 'Store ID',
     domainPlaceholder: '123456',
     tokenLabel: 'Authorization token',
     secretLabel: 'Manager token (access_token)',
     help: 'Zid gives two tokens together when your app is authorised on the store: "authorization" and "access_token". Paste the first as the authorization token and the second as the manager token. The store ID is the number of your store in Zid.',
+    oneClick: ['You will sign in to Zid and approve Hubby. Nothing to copy.', 'ستسجل دخولك في زد وتوافق على هَبّي. لا شيء تنسخه.'],
   },
   {
     id: 'trendyol',
@@ -122,6 +136,12 @@ export const PLATFORMS: PlatformMeta[] = [
     tokenLabel: 'API Key',
     secretLabel: 'API Secret',
     help: 'Trendyol Seller Center → Account Info → Integration Information (API Key & Secret).',
+    steps: [
+      ['Sign in to the Trendyol seller panel.', 'ادخل لوحة البائع في ترينديول.'],
+      ['Open your account name (top corner) → Account Information → Integration Information.', 'افتح اسم حسابك (في الأعلى) ← معلومات الحساب ← معلومات التكامل.'],
+      ['Copy the three values on that page: Seller ID, API Key and API Secret.', 'انسخ القيم الثلاث من تلك الصفحة: رقم البائع و API Key و API Secret.'],
+      ['Choose your country below and paste them here.', 'اختر دولتك بالأسفل والصقها هنا.'],
+    ],
   },
   {
     // Not a sales channel: Odoo is connected as the source of products, prices and stock.

@@ -315,6 +315,8 @@ Route::middleware('auth:sanctum')->group(function () {
 });
 
 Route::get('/email/verify/{id}/{hash}', [AuthController::class, 'verify'])->name('verification.verify');
+// WooCommerce delivers the keys it issued, server to server.
+Route::post('/oauth/woocommerce/keys', [OAuthController::class, 'wooKeys'])->name('oauth.woo-keys');
 Route::get('/oauth/{platform}/callback', [OAuthController::class, 'callback'])->name('oauth.callback');
 
 // edfapay posts payment results here (server-to-server, signature-verified).

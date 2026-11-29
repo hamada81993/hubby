@@ -54,8 +54,16 @@ export default function StoresPage() {
   const [channels, setChannels] = useState<{ store_id: number; orders: number; net_revenue: string }[] | null>(null);
   const [syncingAll, setSyncingAll] = useState(false);
   const [setupStore, setSetupStore] = useState<{ id: number; name: string; platform: string } | null>(null);
+  // What a one-click connection came back with: the platform that connected, or why it did not.
+  const [returned, setReturned] = useState<{ connected?: string; error?: string } | null>(null);
 
   useEffect(() => {
+    // Back from approving Hubby on a platform: say how it went, then tidy the address.
+    const query = new URLSearchParams(window.location.search);
+    if (query.has('connected') || query.has('connect_error')) {
+      setReturned({ connected: query.get('connected') ?? undefined, error: query.get('connect_error') ?? undefined });
+      window.history.replaceState(null, '', window.location.pathname);
+    }
     // Re-sync on landing here in case stores changed elsewhere.
     refresh();
     // Which platforms offer one-click OAuth (operator has configured app keys).
@@ -133,6 +141,15 @@ export default function StoresPage() {
 
   return (
     <div className="space-y-6">
+      {returned && (
+        <div
+          role="status"
+          className={cn('rounded-xl border p-3 text-sm', returned.error ? 'border-destructive/30 bg-destructive/10 text-destructive' : 'border-transparent bg-positive/15 text-positive')}
+        >
+          {returned.error ?? l(`${getPlatform(returned.connected as PlatformId).name} is connected. Its products and orders are arriving now.`, `تم ربط ${getPlatform(returned.connected as PlatformId).name}. منتجاته وطلباته تصل الآن.`)}
+        </div>
+      )}
+
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <p className="text-sm text-muted-foreground">
