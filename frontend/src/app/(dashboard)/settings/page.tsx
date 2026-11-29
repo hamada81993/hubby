@@ -23,6 +23,7 @@ import api from '@/lib/api';
 import { useAuthStore } from '@/store/auth';
 import { useI18n } from '@/i18n';
 import { useTheme } from '@/components/providers/ThemeProvider';
+import DeleteAccount from '@/components/settings/DeleteAccount';
 
 function Banner({ message, kind }: { message: string; kind: 'success' | 'error' }) {
   if (!message) return null;
@@ -359,6 +360,8 @@ export default function SettingsPage() {
               </div>
             </Card>
           )}
+
+          <DeleteAccount />
 
           <section className="rounded-[28px] bg-action p-6 text-action-foreground">
             <p className="text-sm font-bold">{l('Plan and billing', 'الخطة والفوترة')}</p>

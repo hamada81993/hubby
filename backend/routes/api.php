@@ -60,6 +60,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // Account settings (no org membership required)
     Route::put('/profile', [SettingsController::class, 'updateProfile']);
     Route::put('/password', [SettingsController::class, 'changePassword']);
+    Route::delete('/account', [SettingsController::class, 'deleteAccount']);
     Route::get('/notification-preferences', [SettingsController::class, 'getNotificationPreferences']);
     Route::put('/notification-preferences', [SettingsController::class, 'updateNotificationPreferences']);
 

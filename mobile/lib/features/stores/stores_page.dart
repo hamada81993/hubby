@@ -164,6 +164,9 @@ class StoresPage extends StatelessWidget {
                 ],
               ),
             ),
+          ]),
+          // The actions sit on their own line so a long store name is not squeezed.
+          Row(mainAxisAlignment: MainAxisAlignment.end, children: [
             if (s['is_master'] == true)
               Tooltip(message: context.t('stores.masterStore'),
                   child: Icon(LucideIcons.crown, color: AppPalette.primary, size: 18))

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Organization;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -48,6 +49,46 @@ class SettingsController extends Controller
         $user->update(['password' => Hash::make($request->password)]);
 
         return response()->json(['message' => 'Password updated successfully']);
+    }
+
+    /**
+     * Delete the signed-in person's account, after they type their password.
+     *
+     * An organisation they are the only member of goes with them, with everything in it
+     * (stores, orders, products). An organisation other people also use stays: they leave it,
+     * and if they were its owner another owner, or else the longest-standing member, takes over.
+     */
+    public function deleteAccount(Request $request)
+    {
+        $user = $request->user();
+        $request->validate(['password' => 'required|string']);
+
+        if (! Hash::check($request->password, $user->password)) {
+            throw ValidationException::withMessages(['password' => ['The password is incorrect.']]);
+        }
+
+        DB::transaction(function () use ($user) {
+            foreach ($user->organizations()->get() as $organization) {
+                $others = $organization->users()->where('users.id', '!=', $user->id)->orderBy('organization_user.id')->get();
+                if ($others->isEmpty()) {
+                    $organization->delete();
+
+                    continue;
+                }
+                $organization->users()->detach($user->id);
+                $heir = $others->first(fn ($member) => $member->pivot->role === 'owner') ?? $others->first();
+                $organization->users()->updateExistingPivot($heir->id, ['role' => 'owner']);
+                // The organisation row is deleted with its owner, so it is handed over first.
+                if ((int) $organization->owner_id === (int) $user->id) {
+                    $organization->forceFill(['owner_id' => $heir->id])->save();
+                }
+            }
+            $user->tokens()->delete();
+            // Deleted by query: the model's role trait cleans tables this app never created.
+            $user->newQuery()->whereKey($user->id)->delete();
+        });
+
+        return response()->json(['message' => 'Your account has been deleted.']);
     }
 
     /** The notification toggles we support, with their defaults. */

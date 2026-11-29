@@ -163,9 +163,59 @@ class _SettingsPageState extends State<SettingsPage> {
             style: OutlinedButton.styleFrom(foregroundColor: AppPalette.destructive),
             child: Text(context.t('common.logout')),
           ),
+          const SizedBox(height: 8),
+          TextButton(
+            onPressed: _deleteAccount,
+            style: TextButton.styleFrom(foregroundColor: AppPalette.destructive),
+            child: Text(_ar ? 'حذف الحساب' : 'Delete account'),
+          ),
         ],
       ),
     );
+  }
+
+  bool get _ar => Localizations.localeOf(context).languageCode == 'ar';
+
+  /// Deleting the account from inside the app. Asks for the password and says what goes
+  /// with the account, because it cannot be undone.
+  Future<void> _deleteAccount() async {
+    final password = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(_ar ? 'حذف الحساب نهائياً؟' : 'Delete your account for good?'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(
+            _ar
+                ? 'المنشأة التي تستخدمها وحدك تُحذف مع حسابك بمتاجرها وطلباتها ومنتجاتها. المنشأة التي يشاركك فيها آخرون تبقى لهم. لا يمكن التراجع.'
+                : 'An organisation only you use is deleted with your account, including its stores, orders and products. An organisation you share with others stays with them. This cannot be undone.',
+            style: TextStyle(color: AppPalette.mutedForeground, fontSize: 13.5),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: password,
+            obscureText: true,
+            decoration: InputDecoration(labelText: _ar ? 'كلمة المرور' : 'Your password'),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(_ar ? 'أبقِ حسابي' : 'Keep my account')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppPalette.destructive, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(_ar ? 'احذف نهائياً' : 'Delete for good'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await context.read<ApiClient>().dio.delete('/account', data: {'password': password.text});
+      if (!mounted) return;
+      context.read<AuthBloc>().add(const AuthLoggedOut());
+    } catch (e) {
+      if (mounted) showToast(context, ApiClient.messageFrom(e), ToastKind.error);
+    }
   }
 
   static const _prefLabels = {
