@@ -21,7 +21,10 @@ use Illuminate\Validation\Rule;
  *  - WooCommerce: the store itself issues keys and posts them to `wooKeys`.
  *
  * `redirect` remembers who started the connection (organisation, name, country) under a
- * random `state` for ten minutes; whatever comes back must carry that state, once.
+ * random `state` for ten minutes; whatever comes back must carry that state, once, and must
+ * come back in the browser that started it (a cookie holds the state's hash). Without that,
+ * someone could start a connection in their own organisation and have another merchant
+ * approve it, attaching that merchant's store to the wrong account.
  */
 class OAuthController extends Controller
 {
@@ -31,6 +34,8 @@ class OAuthController extends Controller
         'zid' => 'services.zid.client_id',
         'amazon' => 'services.amazon.app_id',
     ];
+
+    private const COOKIE = 'hubby_connect';
 
     public function redirect(Request $request, string $platform)
     {
@@ -80,23 +85,45 @@ class OAuthController extends Controller
                 : 'Choose the country your Amazon account sells in first.'], 422);
         }
 
-        return response()->json(['url' => $url]);
+        return response()->json(['url' => $url])->cookie(
+            self::COOKIE, hash('sha256', $state), 10, '/', null, $request->isSecure(), true, false, 'lax',
+        );
+    }
+
+    /** Whether this browser is the one that started the connection the state belongs to. */
+    private function startedHere(Request $request, string $state): bool
+    {
+        return $state !== '' && hash_equals(hash('sha256', $state), (string) $request->cookie(self::COOKIE));
     }
 
     /** The platform sends the merchant back here with a code. Ends on the Stores page. */
     public function callback(Request $request, string $platform)
     {
-        // WooCommerce's keys may still be on their way (wooKeys), so its state is left to expire.
-        $key = 'oauth.state.'.$request->query('state');
-        $pending = $platform === 'woocommerce' ? Cache::get($key) : Cache::pull($key);
+        $state = (string) $request->query('state');
+        $pending = Cache::pull('oauth.state.'.$state);
         if (! is_array($pending) || $pending['platform'] !== $platform) {
             return $this->back(null, 'This connection link has expired. Start again from Stores.');
         }
-        // WooCommerce comes back without a code: its keys arrive separately (wooKeys).
+        if (! $this->startedHere($request, $state)) {
+            Cache::forget('oauth.woo.'.$state);
+
+            return $this->back(null, 'Finish the connection in the same browser you started it in.');
+        }
+
+        // WooCommerce comes back without a code: the keys it issued were delivered to wooKeys.
         if ($platform === 'woocommerce') {
-            return (int) $request->query('success') === 1
-                ? $this->back('woocommerce')
-                : $this->back(null, 'The store did not approve the connection.');
+            $keys = Cache::pull('oauth.woo.'.$state);
+            if ((int) $request->query('success') !== 1 || ! is_array($keys)) {
+                return $this->back(null, 'The store did not approve the connection, or its keys did not arrive. Try again.');
+            }
+            $this->connect($pending, [
+                'domain' => $pending['shop'],
+                'name' => $pending['shop'],
+                'access_token' => $keys['key'],
+                'refresh_token' => $keys['secret'],
+            ]);
+
+            return $this->back('woocommerce');
         }
 
         try {
@@ -118,25 +145,19 @@ class OAuthController extends Controller
 
     /**
      * WooCommerce posts the keys it made for us here, server to server. `user_id` is the
-     * state we sent, which says whose store this is.
+     * state we sent. The keys are only held: the store is created when the merchant's own
+     * browser comes back (callback), which is what proves whose connection this is.
      */
     public function wooKeys(Request $request)
     {
-        $pending = Cache::get('oauth.state.'.$request->input('user_id'));
+        $state = (string) $request->input('user_id');
+        $pending = Cache::get('oauth.state.'.$state);
         $key = (string) $request->input('consumer_key');
         $secret = (string) $request->input('consumer_secret');
         if (! is_array($pending) || $pending['platform'] !== 'woocommerce' || $key === '' || $secret === '' || empty($pending['shop'])) {
             return response()->json(['message' => 'Unknown or expired connection.'], 422);
         }
-        // One delivery per connection; the merchant's return (callback) clears the state.
-        if (Cache::add('oauth.woo.'.$request->input('user_id'), true, now()->addMinutes(10))) {
-            $this->connect($pending, [
-                'domain' => $pending['shop'],
-                'name' => $pending['shop'],
-                'access_token' => $key,
-                'refresh_token' => $secret,
-            ]);
-        }
+        Cache::put('oauth.woo.'.$state, ['key' => $key, 'secret' => $secret], now()->addMinutes(10));
 
         return response()->json(['status' => 'ok']);
     }

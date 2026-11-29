@@ -20,6 +20,8 @@ class OneClickConnectTest extends TestCase
 
     private int $orgId;
 
+    private string $cookie = '';
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -36,8 +38,11 @@ class OneClickConnectTest extends TestCase
     /** The `state` the redirect endpoint put in the platform's address. */
     private function start(string $platform, array $query = []): array
     {
-        $url = $this->withHeaders($this->headers)->getJson("/api/oauth/{$platform}/redirect?".http_build_query($query))->assertOk()->json('url');
+        $response = $this->withHeaders($this->headers)->getJson("/api/oauth/{$platform}/redirect?".http_build_query($query))->assertOk();
+        $url = $response->json('url');
         parse_str((string) parse_url($url, PHP_URL_QUERY), $params);
+        // The browser that started the connection keeps this cookie.
+        $this->cookie = $response->getCookie('hubby_connect', false)->getValue();
 
         return [$url, $params];
     }
@@ -53,7 +58,7 @@ class OneClickConnectTest extends TestCase
             'accounts.salla.sa/oauth2/user/info' => Http::response(['data' => ['merchant' => ['id' => 4455, 'name' => 'Boutique', 'domain' => 'https://boutique.salla.sa']]]),
         ]);
 
-        $this->get('/api/oauth/salla/callback?code=abc&state='.$params['state'])
+        $this->withUnencryptedCookie('hubby_connect', $this->cookie)->get('/api/oauth/salla/callback?code=abc&state='.$params['state'])
             ->assertRedirect('https://app.example.com/stores?connected=salla');
 
         $store = Store::where('organization_id', $this->orgId)->with('integration')->sole();
@@ -77,17 +82,31 @@ class OneClickConnectTest extends TestCase
         // WooCommerce posts the keys it made, naming the connection by the state we gave it.
         $keys = ['key_id' => 1, 'user_id' => $params['user_id'], 'consumer_key' => 'ck_x', 'consumer_secret' => 'cs_x', 'key_permissions' => 'read_write'];
         $this->postJson('/api/oauth/woocommerce/keys', $keys)->assertOk();
-        $this->postJson('/api/oauth/woocommerce/keys', $keys)->assertOk();
+        // The keys alone connect nothing: the merchant's own browser has to come back.
+        $this->assertSame(0, Store::count());
+
+        $this->withUnencryptedCookie('hubby_connect', $this->cookie)->get('/api/oauth/woocommerce/callback?success=1&state='.$params['user_id'])
+            ->assertRedirect('https://app.example.com/stores?connected=woocommerce');
 
         $store = Store::with('integration')->sole();
         $this->assertSame(['woocommerce', 'shop.example.com', $this->orgId], [$store->platform, $store->domain, $store->organization_id]);
         $this->assertSame(['ck_x', 'cs_x'], [$store->integration->access_token, $store->integration->refresh_token]);
 
-        $this->get('/api/oauth/woocommerce/callback?success=1&state='.$params['user_id'])
-            ->assertRedirect('https://app.example.com/stores?connected=woocommerce');
-
         // Keys for a connection nobody started are refused.
         $this->postJson('/api/oauth/woocommerce/keys', ['user_id' => 'made-up'] + $keys)->assertStatus(422);
+    }
+
+    public function test_an_approval_from_another_browser_connects_nothing(): void
+    {
+        // Someone starts a connection in their own organisation and gets another merchant to approve it.
+        [, $params] = $this->start('salla');
+        Http::fake(['*' => Http::response(['access_token' => 'VICTIM', 'data' => ['merchant' => ['id' => 1]]])]);
+
+        $this->get('/api/oauth/salla/callback?code=abc&state='.$params['state'])
+            ->assertRedirectContains('connect_error=');
+
+        $this->assertSame(0, Store::count());
+        Http::assertNothingSent();
     }
 
     public function test_a_platform_whose_app_is_not_set_up_says_so(): void
