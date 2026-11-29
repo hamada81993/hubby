@@ -113,7 +113,7 @@ class TrendyolService extends BaseIntegrationService implements SupportsPricePus
             if (! empty($sku)) {
                 $levels[] = [
                     'sku' => $sku,
-                    'available' => $product['quantity'] ?? $product['stock'] ?? 0,
+                    'quantity' => (int) ($product['quantity'] ?? $product['stock'] ?? 0),
                 ];
             }
         }

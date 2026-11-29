@@ -34,8 +34,8 @@ const List<PlatformMeta> kPlatforms = [
     id: 'shopify', name: 'Shopify', icon: LucideIcons.shoppingBag,
     color: Color(0xFF22C55E), auth: 'oauth',
     domainLabel: 'Store domain', domainHint: 'your-store.myshopify.com',
-    tokenLabel: 'Admin API access token',
-    help: 'Shopify admin → Settings → Apps → Develop apps → API credentials.',
+    tokenLabel: 'Admin API access token (shpat_…)',
+    help: 'Paste the Admin API access token of your store\'s custom app. Apps made in Shopify\'s Dev Dashboard connect from the web, with their Client ID and secret.',
   ),
   PlatformMeta(
     id: 'salla', name: 'Salla', icon: LucideIcons.globe,
@@ -48,7 +48,7 @@ const List<PlatformMeta> kPlatforms = [
     color: Color(0xFFF59E0B), auth: 'manual',
     domainLabel: 'Seller ID', domainHint: 'A1B2C3D4E5',
     tokenLabel: 'SP-API refresh token',
-    help: 'Seller Central → Apps & Services → Develop apps.',
+    help: 'Amazon needs the country, your app\'s two keys and its refresh token. Connect it from the web.',
   ),
   PlatformMeta(
     id: 'noon', name: 'Noon', icon: LucideIcons.sun,
@@ -67,8 +67,9 @@ const List<PlatformMeta> kPlatforms = [
   PlatformMeta(
     id: 'zid', name: 'Zid', icon: LucideIcons.store,
     color: Color(0xFFF97316), auth: 'manual',
-    domainLabel: 'Store URL', domainHint: 'your-store.zid.store',
-    tokenLabel: 'Access token', help: 'Zid dashboard → Settings → API.',
+    domainLabel: 'Store ID', domainHint: '123456',
+    tokenLabel: 'Authorization token', secretLabel: 'Manager token (access_token)',
+    help: 'Zid gives two tokens when your app is authorised on the store: "authorization" and "access_token". Paste the first as the authorization token and the second as the manager token.',
   ),
   PlatformMeta(
     id: 'trendyol', name: 'Trendyol', icon: LucideIcons.tag,

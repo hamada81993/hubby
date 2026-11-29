@@ -33,6 +33,8 @@ export interface PlatformMeta {
   tokenLabel: string;
   /** Optional second credential (e.g. WooCommerce consumer secret). */
   secretLabel?: string;
+  /** The second credential may be left empty (it is only needed for one way of connecting). */
+  secretOptional?: boolean;
   /** One-line hint on where the merchant finds these credentials. */
   help: string;
 }
@@ -46,8 +48,10 @@ export const PLATFORMS: PlatformMeta[] = [
     auth: 'oauth',
     domainLabel: 'Store domain',
     domainPlaceholder: 'your-store.myshopify.com',
-    tokenLabel: 'Admin API access token',
-    help: 'Shopify admin → Settings → Apps and sales channels → Develop apps → your app → API credentials.',
+    tokenLabel: 'Admin API access token, or app Client ID',
+    secretLabel: 'App client secret (only with a Client ID)',
+    secretOptional: true,
+    help: 'If your store already has a custom app (Settings → Apps and sales channels → Develop apps), paste its Admin API access token (shpat_…) and leave the secret empty. Shopify no longer makes new apps there: create one in the Dev Dashboard (dev.shopify.com), give it read and write access to orders, products and inventory plus read locations, install it on your store, then paste its Client ID and client secret here.',
   },
   {
     id: 'salla',
@@ -68,8 +72,9 @@ export const PLATFORMS: PlatformMeta[] = [
     auth: 'manual',
     domainLabel: 'Seller ID',
     domainPlaceholder: 'A1B2C3D4E5',
-    tokenLabel: 'SP-API refresh token',
-    help: 'Seller Central → Apps & Services → Develop apps → your app credentials.',
+    tokenLabel: 'App client ID',
+    secretLabel: 'App client secret',
+    help: 'Seller ID: Seller Central → Settings → Account Info → Merchant Token. The app keys and the refresh token come from your own private app: Apps & Services → Develop Apps → your app → LWA credentials, then Authorize to get the refresh token.',
   },
   {
     id: 'noon',
@@ -100,10 +105,11 @@ export const PLATFORMS: PlatformMeta[] = [
     icon: Store,
     color: 'text-orange-500',
     auth: 'manual',
-    domainLabel: 'Store URL',
-    domainPlaceholder: 'your-store.zid.store',
-    tokenLabel: 'Access token',
-    help: 'Zid dashboard → Settings → API & integrations.',
+    domainLabel: 'Store ID',
+    domainPlaceholder: '123456',
+    tokenLabel: 'Authorization token',
+    secretLabel: 'Manager token (access_token)',
+    help: 'Zid gives two tokens together when your app is authorised on the store: "authorization" and "access_token". Paste the first as the authorization token and the second as the manager token. The store ID is the number of your store in Zid.',
   },
   {
     id: 'trendyol',

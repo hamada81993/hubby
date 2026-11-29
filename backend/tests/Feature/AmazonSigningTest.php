@@ -33,7 +33,6 @@ class AmazonSigningTest extends TestCase
         ]);
         Integration::create([
             'store_id' => $store->id,
-            'access_token' => 'Atza|lwa-access-token',
             'refresh_token' => 'Atzr|lwa-refresh-token',
         ]);
 
@@ -48,12 +47,16 @@ class AmazonSigningTest extends TestCase
             'services.amazon.marketplace_id' => 'ATVPDKIKX0DER',
         ]);
 
-        Http::fake(['*' => Http::response(['payload' => ['Orders' => []]], 200)]);
+        Http::fake([
+            // The refresh token is traded for the access token every call carries.
+            'api.amazon.com/auth/o2/token' => Http::response(['access_token' => 'Atza|lwa-access-token', 'expires_in' => 3600]),
+            '*' => Http::response(['payload' => ['Orders' => []]], 200),
+        ]);
 
         (new AmazonService())->fetchOrders($this->store());
 
         Http::assertSent(function ($request) {
-            return str_starts_with($request->header('Authorization')[0] ?? '', 'AWS4-HMAC-SHA256 ')
+            return str_contains($request->url(), '/orders/v0/orders') && str_starts_with($request->header('Authorization')[0] ?? '', 'AWS4-HMAC-SHA256 ')
                 && ! empty($request->header('x-amz-date'))
                 // The LWA token still rides along and is itself part of the signed headers.
                 && $request->header('x-amz-access-token')[0] === 'Atza|lwa-access-token'
@@ -69,11 +72,16 @@ class AmazonSigningTest extends TestCase
             'services.amazon.marketplace_id' => 'ATVPDKIKX0DER',
         ]);
 
-        Http::fake(['*' => Http::response(['payload' => ['Orders' => []]], 200)]);
+        Http::fake([
+            // The refresh token is traded for the access token every call carries.
+            'api.amazon.com/auth/o2/token' => Http::response(['access_token' => 'Atza|lwa-access-token', 'expires_in' => 3600]),
+            '*' => Http::response(['payload' => ['Orders' => []]], 200),
+        ]);
 
         (new AmazonService())->fetchOrders($this->store());
 
-        Http::assertSent(fn ($request) => empty($request->header('Authorization'))
+        Http::assertSent(fn ($request) => str_contains($request->url(), '/orders/v0/orders')
+            && empty($request->header('Authorization'))
             && $request->header('x-amz-access-token')[0] === 'Atza|lwa-access-token');
     }
 }

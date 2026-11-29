@@ -7,7 +7,7 @@ import Input from '@/components/ui/Input';
 import Button from '@/components/ui/Button';
 import api from '@/lib/api';
 import { getPlatform, type PlatformId } from '@/lib/platforms';
-import { MARKETS, NEEDS_MARKET } from '@/lib/markets';
+import { AMAZON_MARKETS, MARKETS, NEEDS_MARKET } from '@/lib/markets';
 import { useI18n } from '@/i18n';
 import { PlatformLogo } from '@/components/ui/PlatformLogo';
 
@@ -40,6 +40,7 @@ export default function ConnectStoreModal({ platformId, oauthEnabled = false, on
   const [token, setToken] = useState('');
   const [secret, setSecret] = useState('');
   const [market, setMarket] = useState('');
+  const [refreshToken, setRefreshToken] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [oauthBusy, setOauthBusy] = useState(false);
   const [error, setError] = useState('');
@@ -51,6 +52,7 @@ export default function ConnectStoreModal({ platformId, oauthEnabled = false, on
     setToken('');
     setSecret('');
     setMarket('');
+    setRefreshToken('');
     setError('');
   }, [platformId]);
 
@@ -90,8 +92,10 @@ export default function ConnectStoreModal({ platformId, oauthEnabled = false, on
         name: name.trim(),
         platform: platformId,
         domain: domain.trim(),
-        access_token: token.trim(),
-        api_secret: platform.secretLabel ? secret.trim() : undefined,
+        // Amazon needs three secrets, sent by name.
+        ...(platformId === 'amazon'
+          ? { credentials: { client_id: token.trim(), client_secret: secret.trim(), refresh_token: refreshToken.trim() } }
+          : { access_token: token.trim(), api_secret: platform.secretLabel && secret.trim() ? secret.trim() : undefined }),
         market: NEEDS_MARKET.has(platformId) ? market : undefined,
       });
       onConnected();
@@ -158,7 +162,7 @@ export default function ConnectStoreModal({ platformId, oauthEnabled = false, on
                 className="h-11 w-full rounded-xl border border-border bg-background px-3 text-sm"
               >
                 <option value="">{l('Choose a country', 'اختر الدولة')}</option>
-                {MARKETS.map((m) => <option key={m.code} value={m.code}>{l(m.en, m.ar)}</option>)}
+                {MARKETS.filter((m) => platform.id !== 'amazon' || AMAZON_MARKETS.has(m.code)).map((m) => <option key={m.code} value={m.code}>{l(m.en, m.ar)}</option>)}
               </select>
             </label>
           )}
@@ -208,6 +212,16 @@ export default function ConnectStoreModal({ platformId, oauthEnabled = false, on
               placeholder={platform.id === 'odoo' ? 'you@company.com' : '••••••••••••••••'}
               value={secret}
               onChange={(e) => setSecret(e.target.value)}
+              required={!platform.secretOptional}
+            />
+          )}
+
+          {platform.id === 'amazon' && (
+            <Input
+              label={l('Refresh token', 'Refresh token')}
+              placeholder="Atzr|••••••••"
+              value={refreshToken}
+              onChange={(e) => setRefreshToken(e.target.value)}
               required
             />
           )}

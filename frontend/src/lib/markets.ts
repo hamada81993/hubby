@@ -17,4 +17,7 @@ export const MARKETS: { code: string; en: string; ar: string }[] = [
 ];
 
 /** Platforms whose one account can sell in several countries, so the country must be chosen. */
-export const NEEDS_MARKET = new Set(['noon', 'trendyol']);
+export const NEEDS_MARKET = new Set(['noon', 'trendyol', 'amazon']);
+
+/** Countries where Amazon has a marketplace Hubby connects to. */
+export const AMAZON_MARKETS = new Set(['sa', 'ae', 'eg', 'tr', 'gb', 'de', 'us']);

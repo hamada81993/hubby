@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Jobs\SyncOrdersJob;
 use App\Jobs\SyncProductsJob;
+use App\Services\Integrations\AmazonService;
 use App\Services\Integrations\NoonService;
 use App\Models\Organization;
 use App\Models\Store;
@@ -56,7 +57,10 @@ class StoreController extends Controller
             'name' => 'required|string|max:255',
             'platform' => 'required|in:shopify,woocommerce,salla,zid,amazon,noon,trendyol,odoo',
             'domain' => 'required|string|max:255',
-            'access_token' => 'required|string',
+            'access_token' => 'required_without:credentials|nullable|string',
+            // Platforms that need more than two secrets send them by name (Amazon).
+            'credentials' => 'nullable|array',
+            'credentials.*' => 'string|max:4000',
             // Some platforms need a second secret (e.g. WooCommerce consumer secret).
             'api_secret' => 'nullable|string',
             // The country the store sells in, for channels that span countries (noon, Trendyol).
@@ -68,6 +72,19 @@ class StoreController extends Controller
             return response()->json([
                 'message' => 'Upload the key file noon gave you when you added the Service Account (a .json file).',
             ], 422);
+        }
+
+        if ($data['platform'] === 'amazon') {
+            // A seller's own private app: its two keys, and the refresh token it issued.
+            $keys = $data['credentials'] ?? [];
+            abort_if(
+                empty($keys['client_id']) || empty($keys['client_secret']) || empty($keys['refresh_token']) || empty($data['market']),
+                422,
+                'Amazon needs the country, the app client id, the client secret and the refresh token.',
+            );
+            abort_unless(isset(AmazonService::MARKETS[$data['market']]), 422, 'Amazon has no marketplace Hubby connects to in that country yet.');
+            $data['access_token'] = json_encode(['client_id' => $keys['client_id'], 'client_secret' => $keys['client_secret']]);
+            $data['api_secret'] = $keys['refresh_token'];
         }
 
         $organizationId = $request->header('X-Organization-Id');
@@ -90,10 +107,12 @@ class StoreController extends Controller
             'shop_domain' => $domain,
         ]);
 
-        if ($store->platform === 'noon') {
+        if (in_array($store->platform, ['noon', 'amazon'], true)) {
             // Sign in once now, so a wrong or disabled key is reported on the form.
             try {
-                app(NoonService::class)->verify($store->integration);
+                $store->platform === 'noon'
+                    ? app(NoonService::class)->verify($store->integration)
+                    : app(AmazonService::class)->verify($store->load('integration'));
             } catch (\Throwable $e) {
                 $store->integration()->delete();
                 $store->delete();

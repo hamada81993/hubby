@@ -7,11 +7,20 @@ use App\Models\Store;
 use App\Models\Integration;
 use App\Services\Integrations\Contracts\CapturesOrderFees;
 use App\Services\Profit\FeeCapture\ShopifyFeeParser;
+use App\Services\Integrations\Contracts\SupportsPricePush;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
-class ShopifyService extends BaseIntegrationService implements CapturesOrderFees, SupportsReturnsInterface
+class ShopifyService extends BaseIntegrationService implements SupportsPricePush, CapturesOrderFees, SupportsReturnsInterface
 {
+    /** A supported Admin API version. Shopify retires each one about a year after release. */
+    private const API_VERSION = '2026-01';
+
+    /** The most pages (250 rows each) one list read follows. */
+    private const MAX_PAGES = 40;
+
     public function getAuthUrl(): string
     {
         $shop = request('shop'); // myshopify.com URL
@@ -47,73 +56,153 @@ class ShopifyService extends BaseIntegrationService implements CapturesOrderFees
     protected function getHttpClient(Integration $integration)
     {
         return Http::withHeaders([
-            'X-Shopify-Access-Token' => $integration->access_token,
+            'X-Shopify-Access-Token' => $this->token($integration),
             'Content-Type' => 'application/json',
         ]);
     }
 
-    public function fetchOrders(Store $store, array $params = []): array
+    /**
+     * The Admin API token. A store connected with an admin token (shpat_…) uses it as is.
+     * A store connected with an app's client id and secret (apps made in Shopify's Dev
+     * Dashboard) trades them for a token that lasts a day, kept until shortly before it ends.
+     */
+    private function token(Integration $integration): string
     {
-        $integration = $store->integration;
-        $domain = $store->domain;
-        
-        $response = $this->getHttpClient($integration)
-            ->get("https://{$domain}/admin/api/2024-01/orders.json", $params);
-
-        if ($response->failed()) {
-            \Log::error("Shopify fetchOrders failed: " . $response->body());
-            return [];
+        $key = (string) $integration->access_token;
+        $secret = (string) $integration->refresh_token;
+        if ($secret === '' || str_starts_with($key, 'shp')) {
+            return $key;
         }
 
-        return $response->json('orders') ?? [];
+        return Cache::remember("shopify.token.{$integration->id}", now()->addHours(20), function () use ($integration, $key, $secret) {
+            $shop = $integration->shop_domain ?: $integration->store?->domain;
+            $response = Http::asForm()->post("https://{$shop}/admin/oauth/access_token", [
+                'grant_type' => 'client_credentials',
+                'client_id' => $key,
+                'client_secret' => $secret,
+            ]);
+            if ($response->failed() || ! $response->json('access_token')) {
+                throw new \RuntimeException('Shopify did not accept the app client id and secret: '.Str::limit($response->body(), 200));
+            }
+
+            return (string) $response->json('access_token');
+        });
+    }
+
+    /** Orders changed since the last pull, in any status. */
+    public function fetchOrders(Store $store, array $params = []): array
+    {
+        $domain = $store->domain;
+        $startedAt = now();
+        // A webhook asks for one order by id; a pull asks for what changed.
+        $query = isset($params['ids']) ? $params : $params + [
+            'status' => 'any',
+            'updated_at_min' => $this->ordersSince($store)->toIso8601String(),
+            'limit' => 250,
+        ];
+
+        $orders = $this->pages($store, "https://{$domain}/admin/api/" . self::API_VERSION . "/orders.json", 'orders', $query);
+        if ($orders !== null && ! isset($params['ids'])) {
+            $this->ordersPulled($store, $startedAt);
+        }
+
+        return $orders ?? [];
     }
 
     public function fetchProducts(Store $store): array
     {
-        $integration = $store->integration;
         $domain = $store->domain;
 
-        $response = $this->getHttpClient($integration)
-            ->get("https://{$domain}/admin/api/2024-01/products.json");
-
-        if ($response->failed()) {
-            \Log::error("Shopify fetchProducts failed: " . $response->body());
-            return [];
-        }
-
-        return $response->json('products') ?? [];
+        return $this->pages($store, "https://{$domain}/admin/api/" . self::API_VERSION . "/products.json", 'products', ['limit' => 250]) ?? [];
     }
 
+    /**
+     * Every page of a list, following Shopify's Link header, or null when the first page
+     * could not be read.
+     */
+    private function pages(Store $store, string $url, string $key, array $query): ?array
+    {
+        $rows = [];
+        for ($page = 0; $page < self::MAX_PAGES && $url; $page++) {
+            // An empty query would wipe the page cursor the next-page address carries.
+            $client = $this->getHttpClient($store->integration);
+            $response = $query ? $client->get($url, $query) : $client->get($url);
+            if ($response->failed()) {
+                Log::error("Shopify {$key} failed for store {$store->id}: ".Str::limit($response->body(), 300));
+
+                return $rows ?: null;
+            }
+            array_push($rows, ...($response->json($key) ?? []));
+            // The next page's address carries the filters itself.
+            $url = preg_match('/<([^>]+)>;\s*rel="next"/', (string) $response->header('Link'), $m) ? $m[1] : null;
+            $query = [];
+        }
+
+        return $rows;
+    }
+
+    public function updatePrice(Store $store, string $sku, float $price): bool
+    {
+        $variant = $this->variantsBySku($store)[$sku] ?? null;
+        if (! $variant) {
+            Log::warning("Shopify updatePrice: could not resolve SKU [{$sku}] on store {$store->id}.");
+
+            return false;
+        }
+        $response = $this->getHttpClient($store->integration)
+            ->put("https://{$store->domain}/admin/api/" . self::API_VERSION . "/variants/{$variant['id']}.json", [
+                'variant' => ['id' => $variant['id'], 'price' => number_format($price, 2, '.', '')],
+            ]);
+        if ($response->failed()) {
+            Log::error("Shopify updatePrice failed for SKU {$sku}: ".Str::limit($response->body(), 300));
+        }
+
+        return $response->successful();
+    }
+
+    /**
+     * SKU → variant id and inventory item id for the whole store, kept for ten minutes so a
+     * run of stock or price updates reads the catalogue once.
+     *
+     * @return array<string, array{id: int, inventory_item_id: ?int}>
+     */
+    private function variantsBySku(Store $store): array
+    {
+        return Cache::remember("shopify.skus.{$store->id}", now()->addMinutes(10), function () use ($store) {
+            $map = [];
+            $products = $this->pages($store, "https://{$store->domain}/admin/api/" . self::API_VERSION . "/products.json", 'products', ['fields' => 'id,variants', 'limit' => 250]);
+            foreach ($products ?? [] as $product) {
+                foreach ($product['variants'] ?? [] as $variant) {
+                    if (filled($variant['sku'] ?? null)) {
+                        $map[$variant['sku']] = ['id' => $variant['id'], 'inventory_item_id' => $variant['inventory_item_id'] ?? null];
+                    }
+                }
+            }
+
+            return $map;
+        });
+    }
+
+    /** Stock by SKU, as the store's products report it. */
     public function fetchInventory(Store $store): array
     {
-        $integration = $store->integration;
-        $domain = $store->domain;
-        $client = $this->getHttpClient($integration);
-        $base = "https://{$domain}/admin/api/2024-01";
-
-        $locationId = $this->primaryLocationId($store);
-        if (! $locationId) {
-            return [];
+        $levels = [];
+        foreach ($this->fetchProducts($store) as $product) {
+            foreach ($product['variants'] ?? [] as $variant) {
+                if (filled($variant['sku'] ?? null)) {
+                    $levels[] = ['sku' => $variant['sku'], 'quantity' => (int) ($variant['inventory_quantity'] ?? 0)];
+                }
+            }
         }
 
-        $response = $client->get("{$base}/inventory_levels.json", [
-            'location_ids' => $locationId,
-            'limit' => 250,
-        ]);
-
-        if ($response->failed()) {
-            Log::error("Shopify fetchInventory failed: " . $response->body());
-            return [];
-        }
-
-        return $response->json('inventory_levels') ?? [];
+        return $levels;
     }
 
     public function updateInventory(Store $store, string $sku, int $qty): bool
     {
         $domain = $store->domain;
         $client = $this->getHttpClient($store->integration);
-        $base = "https://{$domain}/admin/api/2024-01";
+        $base = "https://{$domain}/admin/api/" . self::API_VERSION . "";
 
         $inventoryItemId = $this->inventoryItemIdForSku($store, $sku);
         $locationId = $this->primaryLocationId($store);
@@ -146,7 +235,7 @@ class ShopifyService extends BaseIntegrationService implements CapturesOrderFees
         $domain = $store->domain;
 
         $response = $this->getHttpClient($store->integration)
-            ->get("https://{$domain}/admin/api/2024-01/orders/{$order->external_id}/transactions.json");
+            ->get("https://{$domain}/admin/api/" . self::API_VERSION . "/orders/{$order->external_id}/transactions.json");
 
         if ($response->failed()) {
             Log::error("Shopify fetchOrderFees failed for {$order->external_id}: ".$response->body());
@@ -182,7 +271,7 @@ class ShopifyService extends BaseIntegrationService implements CapturesOrderFees
         $client = $this->getHttpClient($store->integration);
 
         $response = $client->post(
-            "https://{$domain}/admin/api/2024-01/orders/{$externalId}/cancel.json"
+            "https://{$domain}/admin/api/" . self::API_VERSION . "/orders/{$externalId}/cancel.json"
         );
 
         if ($response->failed()) {
@@ -201,7 +290,7 @@ class ShopifyService extends BaseIntegrationService implements CapturesOrderFees
     {
         $domain = $store->domain;
         $client = $this->getHttpClient($store->integration);
-        $base = "https://{$domain}/admin/api/2024-01";
+        $base = "https://{$domain}/admin/api/" . self::API_VERSION . "";
 
         $foResponse = $client->get("{$base}/orders/{$externalId}/fulfillment_orders.json");
         if ($foResponse->failed()) {
@@ -236,7 +325,7 @@ class ShopifyService extends BaseIntegrationService implements CapturesOrderFees
     {
         $domain = $store->domain;
         $response = $this->getHttpClient($store->integration)
-            ->get("https://{$domain}/admin/api/2024-01/locations.json");
+            ->get("https://{$domain}/admin/api/" . self::API_VERSION . "/locations.json");
 
         if ($response->failed()) {
             Log::error("Shopify locations lookup failed: " . $response->body());
@@ -272,7 +361,7 @@ class ShopifyService extends BaseIntegrationService implements CapturesOrderFees
         }
 
         $client = $this->getHttpClient($store->integration);
-        $base = "https://{$store->domain}/admin/api/2024-01";
+        $base = "https://{$store->domain}/admin/api/" . self::API_VERSION . "";
 
         $parent = $this->parentTransactionId($client, $base, $externalOrderId);
         if (! $parent) {
@@ -348,29 +437,9 @@ class ShopifyService extends BaseIntegrationService implements CapturesOrderFees
         return null; // needs Spec 04 (Shipping & Labels).
     }
 
-    /** Resolve a SKU to its Shopify inventory_item_id by scanning product variants. */
+    /** Resolve a SKU to its Shopify inventory_item_id. */
     protected function inventoryItemIdForSku(Store $store, string $sku): ?int
     {
-        $domain = $store->domain;
-        $client = $this->getHttpClient($store->integration);
-
-        $response = $client->get("https://{$domain}/admin/api/2024-01/products.json", [
-            'fields' => 'variants',
-            'limit' => 250,
-        ]);
-
-        if ($response->failed()) {
-            return null;
-        }
-
-        foreach ($response->json('products') ?? [] as $product) {
-            foreach ($product['variants'] ?? [] as $variant) {
-                if (($variant['sku'] ?? null) === $sku) {
-                    return $variant['inventory_item_id'] ?? null;
-                }
-            }
-        }
-
-        return null;
+        return $this->variantsBySku($store)[$sku]['inventory_item_id'] ?? null;
     }
 }

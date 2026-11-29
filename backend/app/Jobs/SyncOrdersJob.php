@@ -287,7 +287,7 @@ class SyncOrdersJob implements ShouldQueue
                     'name' => $item['name'],
                     'sku' => $item['sku'],
                     'quantity' => $item['quantity'],
-                    'price' => $item['price']['amount'] ?? 0,
+                    'price' => $item['amounts']['price_without_tax']['amount'] ?? $item['price']['amount'] ?? 0,
                 ], $data['items'] ?? []),
             ];
         }
@@ -311,6 +311,65 @@ class SyncOrdersJob implements ShouldQueue
                     'quantity' => $item['quantity'] ?? 1,
                     'price' => $item['price'] ?? $item['amount'] ?? 0,
                 ], $data['lines'] ?? $data['items'] ?? []),
+            ];
+        }
+
+        if ($this->store->platform === 'woocommerce') {
+            return [
+                'external_id' => (string) $data['id'],
+                'status' => (string) ($data['status'] ?? 'pending'),
+                'total' => $data['total'] ?? 0,
+                'currency' => $data['currency'] ?? 'SAR',
+                'customer_name' => trim(($data['billing']['first_name'] ?? '').' '.($data['billing']['last_name'] ?? '')),
+                'customer_email' => ($data['billing']['email'] ?? null) ?: null,
+                'placed_at' => $data['date_created_gmt'] ?? $data['date_created'] ?? null,
+                'items' => array_map(fn ($item) => [
+                    'external_id' => (string) $item['id'],
+                    'name' => $item['name'] ?? '',
+                    'sku' => ($item['sku'] ?? null) ?: null,
+                    'quantity' => $item['quantity'] ?? 1,
+                    'price' => $item['price'] ?? 0,
+                ], $data['line_items'] ?? []),
+            ];
+        }
+
+        if ($this->store->platform === 'zid') {
+            return [
+                'external_id' => (string) $data['id'],
+                'status' => (string) ($data['order_status']['code'] ?? 'new'),
+                'total' => $data['order_total'] ?? 0,
+                'currency' => $data['currency_code'] ?? 'SAR',
+                'customer_name' => (string) ($data['customer']['name'] ?? ''),
+                'customer_email' => ($data['customer']['email'] ?? null) ?: null,
+                'placed_at' => $data['created_at'] ?? null,
+                'items' => array_map(fn ($item) => [
+                    'external_id' => (string) ($item['id'] ?? ''),
+                    'name' => is_array($item['name'] ?? null) ? ($item['name']['en'] ?? $item['name']['ar'] ?? '') : ($item['name'] ?? ''),
+                    'sku' => ($item['sku'] ?? null) ?: null,
+                    'quantity' => $item['quantity'] ?? 1,
+                    'price' => $item['price'] ?? 0,
+                ], $data['products'] ?? []),
+            ];
+        }
+
+        if ($this->store->platform === 'amazon') {
+            return [
+                'external_id' => (string) $data['AmazonOrderId'],
+                'status' => strtolower((string) ($data['OrderStatus'] ?? 'pending')),
+                'total' => $data['OrderTotal']['Amount'] ?? 0,
+                'currency' => $data['OrderTotal']['CurrencyCode'] ?? 'SAR',
+                // Buyer details need a restricted role on the app; without it Amazon leaves them out.
+                'customer_name' => (string) ($data['BuyerInfo']['BuyerName'] ?? ''),
+                'customer_email' => $data['BuyerInfo']['BuyerEmail'] ?? null,
+                'placed_at' => $data['PurchaseDate'] ?? null,
+                'items' => array_map(fn ($item) => [
+                    'external_id' => (string) $item['OrderItemId'],
+                    'name' => $item['Title'] ?? '',
+                    'sku' => $item['SellerSKU'] ?? null,
+                    'quantity' => $item['QuantityOrdered'] ?? 1,
+                    // Amazon reports the line total; the unit price is that over the quantity.
+                    'price' => round(((float) ($item['ItemPrice']['Amount'] ?? 0)) / max(1, (int) ($item['QuantityOrdered'] ?? 1)), 2),
+                ], $data['OrderItems'] ?? []),
             ];
         }
 

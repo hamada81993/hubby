@@ -55,6 +55,16 @@ class SyncProductsJob implements ShouldQueue
 
             foreach ($products as $productData) {
                 $mappedData = $this->mapProductData($productData);
+                // Stock is pushed per variant, so a product without options is its own single variant.
+                if (($mappedData['variants'] ?? []) === []) {
+                    $mappedData['variants'] = [[
+                        'external_id' => (string) ($productData['id'] ?? $mappedData['sku']),
+                        'name' => $mappedData['name'],
+                        'sku' => $mappedData['sku'],
+                        'price' => $mappedData['price'],
+                        'stock' => $mappedData['stock'],
+                    ]];
+                }
 
                 $product = Product::firstOrNew(['organization_id' => $this->store->organization_id, 'sku' => $mappedData['sku']]);
                 $product->fill([
@@ -178,17 +188,17 @@ class SyncProductsJob implements ShouldQueue
         if ($this->store->platform === 'salla') {
             return [
                 'name' => $data['name'],
-                'sku' => $data['sku'] ?? 'SAL-'.$data['id'],
-                'description' => $data['description'],
+                'sku' => ($data['sku'] ?? null) ?: 'SAL-'.$data['id'],
+                'description' => $data['description'] ?? null,
                 'price' => $data['price']['amount'] ?? 0,
                 'stock' => $data['quantity'] ?? 0,
-                'image_url' => $data['main_image'] ?? null,
+                'image_url' => $data['main_image'] ?? $data['thumbnail'] ?? null,
                 'variants' => array_map(fn ($v) => [
                     'external_id' => (string) $v['id'],
-                    'name' => $v['name'],
-                    'sku' => $v['sku'] ?? 'SAL-VAR-'.$v['id'],
+                    'name' => $v['name'] ?? $data['name'],
+                    'sku' => ($v['sku'] ?? null) ?: 'SAL-VAR-'.$v['id'],
                     'price' => $v['price']['amount'] ?? 0,
-                    'stock' => $v['quantity'] ?? 0,
+                    'stock' => $v['stock_quantity'] ?? $v['quantity'] ?? 0,
                 ], $data['skus'] ?? []), // Salla calls variants 'skus'
             ];
         }
