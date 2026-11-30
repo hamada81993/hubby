@@ -3,7 +3,7 @@ import LegalPage, { type LegalDoc } from '@/components/legal/LegalPage';
 
 export const metadata: Metadata = { title: 'Terms of Use — Hubby' };
 
-const CONTACT = 'hello@hubbyglobal.com';
+const CONTACT = 'info@hubbyglobal.com';
 
 const en: LegalDoc = {
   title: 'Terms of Use',
