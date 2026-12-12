@@ -266,6 +266,8 @@ class OAuthController extends Controller
             'platform_id' => $connection['platform_id'] ?? null,
         ]);
 
+        app(\App\Services\Catalogue\DataSource::class)->afterConnect($store);
+
         SyncProductsJob::dispatch($store);
         SyncOrdersJob::dispatch($store);
     }

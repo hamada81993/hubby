@@ -197,7 +197,7 @@ class _IntegrationsPageState extends State<IntegrationsPage> {
               child: Text('${s['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
             ),
             if (s['is_master'] == true)
-              Text(_l('Master', 'الرئيسي'), style: TextStyle(color: AppPalette.primary, fontWeight: FontWeight.w700, fontSize: 12))
+              Text(_l('Data source', 'مصدر البيانات'), style: TextStyle(color: AppPalette.primary, fontWeight: FontWeight.w700, fontSize: 12))
             else
               TextButton(
                 onPressed: () async {
@@ -208,7 +208,7 @@ class _IntegrationsPageState extends State<IntegrationsPage> {
                     if (mounted) showToast(context, ApiClient.messageFrom(e), ToastKind.error);
                   }
                 },
-                child: Text(_l('Set as master', 'اجعله الرئيسي')),
+                child: Text(_l('Use as data source', 'اجعله مصدر البيانات')),
               ),
           ]),
         ],

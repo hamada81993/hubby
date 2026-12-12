@@ -82,9 +82,14 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/oauth/{platform}/redirect', [OAuthController::class, 'redirect']);
 
         // Stores
+        Route::get('/organization/data-source', [\App\Http\Controllers\DataSourceController::class, 'show']);
+        Route::put('/organization/data-source', [\App\Http\Controllers\DataSourceController::class, 'update']);
         Route::get('/stores', [StoreController::class, 'index']);
         Route::get('/stores/connect-options', [StoreController::class, 'connectOptions']);
         Route::post('/stores/connect', [StoreController::class, 'connect']);
+        Route::post('/stores/test-connection', [StoreController::class, 'testConnection']);
+        Route::get('/stores/{id}/connection', [StoreController::class, 'connection']);
+        Route::put('/stores/{id}/connection', [StoreController::class, 'updateConnection']);
         Route::post('/stores/sync-all', [StoreController::class, 'syncAll']);
         Route::post('/stores/{id}/set-master', [StoreController::class, 'setMaster']);
         Route::put('/stores/{id}/safety-stock', [StoreController::class, 'safetyStock']);
@@ -169,6 +174,14 @@ Route::middleware('auth:sanctum')->group(function () {
             Route::post('/expenses', [ExpenseController::class, 'store']);
             Route::put('/expenses/{id}', [ExpenseController::class, 'update']);
             Route::delete('/expenses/{id}', [ExpenseController::class, 'destroy']);
+
+            // Channel pricing: fees per channel and what each listed product leaves after them.
+            Route::get('/pricing/fee-rules', [\App\Http\Controllers\ChannelPricingController::class, 'rules']);
+            Route::post('/pricing/fee-rules', [\App\Http\Controllers\ChannelPricingController::class, 'createRule']);
+            Route::put('/pricing/fee-rules/{id}', [\App\Http\Controllers\ChannelPricingController::class, 'updateRule']);
+            Route::delete('/pricing/fee-rules/{id}', [\App\Http\Controllers\ChannelPricingController::class, 'deleteRule']);
+            Route::post('/pricing/quote', [\App\Http\Controllers\ChannelPricingController::class, 'quote']);
+            Route::get('/pricing/stores/{id}', [\App\Http\Controllers\ChannelPricingController::class, 'store']);
 
             Route::get('/ad-spend', [AdSpendController::class, 'index']);
             Route::post('/ad-spend', [AdSpendController::class, 'store']);

@@ -34,7 +34,7 @@ export const inventory = {
     viewFullAuditLog: 'View Full Audit Log',
     automaticSyncing: 'Automatic Syncing',
     automaticSyncingDesc:
-      'Stock levels are kept in sync across every connected store. Adjust a variant once and it propagates from the master store.',
+      'Stock levels are kept in sync across every connected store. Adjust a variant once and it propagates from your data source.',
     storesConnected: 'Stores Connected',
 
     // Adjust modal
@@ -86,7 +86,7 @@ export const inventory = {
     viewFullAuditLog: 'عرض سجل التدقيق الكامل',
     automaticSyncing: 'المزامنة التلقائية',
     automaticSyncingDesc:
-      'تظل مستويات المخزون متزامنة عبر كل متجر متصل. عدّل متغيرًا مرة واحدة وينتشر التغيير من المتجر الرئيسي.',
+      'تظل مستويات المخزون متزامنة عبر كل متجر متصل. عدّل متغيرًا مرة واحدة وينتشر التغيير من مصدر البيانات.',
     storesConnected: 'المتاجر المتصلة',
 
     // Adjust modal

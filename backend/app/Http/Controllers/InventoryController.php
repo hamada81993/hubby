@@ -16,8 +16,9 @@ class InventoryController extends Controller
         $organizationId = $request->header('X-Organization-Id');
         
         $inventory = Product::where('organization_id', $organizationId)
-            ->with(['variants', 'stores'])
+            ->with(['variants'])
             ->get();
+        Product::loadStores($inventory);
 
         return response()->json($inventory);
     }

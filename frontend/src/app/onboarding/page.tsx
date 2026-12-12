@@ -4,145 +4,151 @@ import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
-import { CheckCircle2, ArrowRight, Loader2, Zap } from 'lucide-react';
+import { Building2, PenLine, Store, ArrowRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import api from '@/lib/api';
-import { SALES_CHANNELS as PLATFORMS, getPlatform } from '@/lib/platforms';
-import { PlatformLogo } from '@/components/ui/PlatformLogo';
 import { Logo } from '@/components/ui/Logo';
+import { I18nProvider, useI18n } from '@/i18n';
+
+type Source = 'erp' | 'hubby' | 'store';
+
+/** Where each answer takes the merchant next. */
+const NEXT: Record<Source, string> = {
+  erp: '/integrations',
+  hubby: '/products',
+  store: '/stores',
+};
 
 export default function OnboardingPage() {
-  const [step, setStep] = useState(1);
-  const [selectedPlatform, setSelectedPlatform] = useState('');
-  const [isConnecting, setIsConnecting] = useState(false);
+  return (
+    <I18nProvider>
+      <Onboarding />
+    </I18nProvider>
+  );
+}
+
+/**
+ * The one question every new merchant answers: where do products, stock and prices come from?
+ * Each kind of data then has a single place that writes it.
+ */
+function Onboarding() {
+  const { locale, dir } = useI18n();
+  const l = (en: string, ar: string) => (locale === 'ar' ? ar : en);
   const router = useRouter();
+  const [source, setSource] = useState<Source | null>(null);
+  const [linked, setLinked] = useState<boolean | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
 
-  const handlePlatformSelect = (id: string) => {
-    setSelectedPlatform(id);
-    setStep(2);
-  };
+  const choices: { id: Source; icon: React.ElementType; title: string; body: string }[] = [
+    {
+      id: 'erp',
+      icon: Building2,
+      title: l('I have an accounting system (ERP)', 'عندي نظام محاسبي (ERP)'),
+      body: l('Products, stock, prices and cost come from it. Odoo today, more on the way.', 'المنتجات والمخزون والأسعار والتكلفة تأتي منه. أودو الآن، والباقي قريباً.'),
+    },
+    {
+      id: 'hubby',
+      icon: PenLine,
+      title: l('I’ll keep them in Hubby', 'سأدخلها في Hubby'),
+      body: l('No other system. You add products and stock here and Hubby sends them to your stores.', 'بدون نظام آخر. تضيف المنتجات والمخزون هنا وHubby يرسلها لمتاجرك.'),
+    },
+    {
+      id: 'store',
+      icon: Store,
+      title: l('I have a main store', 'عندي متجر رئيسي'),
+      body: l('Salla, Zid, Shopify or another store holds them, and the others follow it.', 'سلة أو زد أو شوبيفاي أو غيرها فيه بياناتك، وباقي المتاجر تتبعه.'),
+    },
+  ];
 
-  const handleConnect = async () => {
-    setIsConnecting(true);
+  const ready = source !== null && (source !== 'erp' || linked !== null);
+
+  const save = async () => {
+    if (!source) return;
+    setSaving(true);
+    setError('');
     try {
-      // Mocking the OAuth redirect for now since we don't have the full backend URL/secrets
-      const response = await api.get(`/oauth/${selectedPlatform}/redirect`);
-      
-      // In a real scenario, we'd redirect to the platform's OAuth page
-      // window.location.href = response.data.url;
-      
-      // For this demo, let's simulate the flow
-      setTimeout(() => {
-        setIsConnecting(false);
-        setStep(3);
-        
-        setTimeout(() => {
-          setStep(4);
-        }, 3000);
-      }, 2000);
-    } catch (err) {
-      console.error(err);
-      setIsConnecting(false);
-      // Fallback for demo
-      setStep(3);
-      setTimeout(() => setStep(4), 3000);
+      await api.put('/organization/data-source', { data_source: source, erp_linked_to_channels: source === 'erp' && linked === true });
+      router.push(NEXT[source]);
+    } catch (err: any) {
+      setError(err.response?.status === 403
+        ? l('Only the owner or an admin can choose this.', 'هذا الاختيار للمالك أو المدير فقط.')
+        : err.response?.data?.message || l('Could not save. Try again.', 'تعذر الحفظ. حاول مرة أخرى.'));
+      setSaving(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center p-6 bg-background">
+    <div dir={dir} className="min-h-screen flex flex-col items-center p-6 bg-background">
       <Logo variant="dark" className="h-8 w-auto mt-4 mb-10" />
-      <div className="w-full max-w-2xl my-auto pb-16">
-        <div className="flex items-center justify-center gap-4 mb-12">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="flex items-center">
-              <div className={cn(
-                "w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold transition-all",
-                step === i ? "bg-action text-action-foreground ring-4 ring-action/20" : 
-                step > i ? "bg-secondary text-secondary-foreground" : "bg-accent text-muted-foreground"
-              )}>
-                {step > i ? <CheckCircle2 size={16} /> : i}
-              </div>
-              {i < 4 && <div className={cn("w-12 h-px mx-2", step > i ? "bg-secondary" : "bg-border")} />}
-            </div>
+      <div className="w-full max-w-2xl my-auto pb-16 space-y-8">
+        <div className="text-center">
+          <h1 className="text-4xl font-black tracking-[-0.03em] mb-3">
+            {l('Where do your products, stock and prices come from?', 'من أين تأتي منتجاتك ومخزونك وأسعارك؟')}
+          </h1>
+          <p className="text-muted-foreground text-sm">
+            {l('One place writes them and everything else follows. You can change this later in Stores.', 'مكان واحد يكتبها والباقي يتبعه. يمكنك تغيير ذلك لاحقاً من صفحة المتاجر.')}
+          </p>
+        </div>
+
+        <div role="radiogroup" aria-label={l('Data source', 'مصدر البيانات')} className="grid gap-3">
+          {choices.map(({ id, icon: Icon, title, body }) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={source === id}
+              onClick={() => setSource(id)}
+              className={cn(
+                'flex items-start gap-4 rounded-[22px] border bg-card p-5 text-start transition-colors hover:bg-accent',
+                source === id ? 'border-primary ring-2 ring-primary/20' : 'border-border',
+              )}
+            >
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-accent text-primary">
+                <Icon size={22} aria-hidden="true" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-base font-bold">{title}</span>
+                <span className="mt-1 block text-sm text-muted-foreground">{body}</span>
+              </span>
+            </button>
           ))}
         </div>
 
-        {step === 1 && (
-          <div className="space-y-8 text-center">
-            <div>
-              <h2 className="text-4xl font-black tracking-[-0.03em] mb-3">Connect your first store</h2>
-              <p className="text-muted-foreground text-sm">Select your e-commerce platform to get started.</p>
-            </div>
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-              {PLATFORMS.map((p) => (
-                <button
-                  key={p.id}
-                  onClick={() => handlePlatformSelect(p.id)}
-                  className="bg-card border border-border p-6 rounded-[22px] flex flex-col items-center gap-3 hover:border-primary hover:bg-accent transition-colors group"
+        {source === 'erp' && (
+          <Card className="p-5 space-y-3">
+            <p className="text-sm font-bold">
+              {l('Is your ERP already connected to your sales channels?', 'هل نظامك المحاسبي مربوط بقنوات البيع مباشرة؟')}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {l('For example Odoo sending orders, stock and prices to Trendyol by itself. If so, Hubby only reads, so nothing gets written twice.', 'مثلاً أودو يرسل الطلبات والمخزون والأسعار إلى Trendyol بنفسه. في هذه الحالة Hubby يقرأ فقط، حتى لا يُكتب شيء مرتين.')}
+            </p>
+            <div className="flex gap-3">
+              {[
+                { value: true, label: l('Yes, it is', 'نعم، مربوط') },
+                { value: false, label: l('No', 'لا') },
+              ].map((o) => (
+                <Button
+                  key={String(o.value)}
+                  type="button"
+                  variant={linked === o.value ? 'primary' : 'outline'}
+                  className="flex-1"
+                  aria-pressed={linked === o.value}
+                  onClick={() => setLinked(o.value)}
                 >
-                  <PlatformLogo platform={p.id} size={30} />
-                  <span className="text-sm font-semibold">{p.name}</span>
-                </button>
+                  {o.label}
+                </Button>
               ))}
             </div>
-          </div>
-        )}
-
-        {step === 2 && (() => {
-          const platform = getPlatform(selectedPlatform);
-
-          return (
-            <Card className="p-8 text-center space-y-6">
-              <div className="mx-auto min-w-16 w-fit h-16 px-3 bg-white rounded-2xl flex items-center justify-center mb-2">
-                <PlatformLogo platform={selectedPlatform} size={32} />
-              </div>
-              <div>
-                <h2 className="text-3xl font-black tracking-[-0.03em] mb-2">Connect {platform?.name}</h2>
-                <p className="text-muted-foreground text-sm">We'll need your permission to manage your orders and products.</p>
-              </div>
-              <div className="bg-background border border-border p-4 rounded-xl text-start flex items-start gap-3">
-                <Zap size={20} className="text-warning mt-0.5 shrink-0" />
-                <p className="text-xs text-muted-foreground">
-                  By clicking connect, you'll be redirected to {platform?.name} to approve Hubby.
-                </p>
-              </div>
-              <div className="flex gap-4">
-                <Button onClick={() => setStep(1)} variant="outline" className="flex-1">Back</Button>
-                <Button onClick={handleConnect} isLoading={isConnecting} className="flex-1">Connect Store</Button>
-              </div>
-            </Card>
-          );
-        })()}
-
-        {step === 3 && (
-          <Card className="p-12 text-center space-y-6">
-            <Loader2 className="animate-spin text-primary mx-auto" size={48} />
-            <div>
-              <h2 className="text-3xl font-black tracking-[-0.03em] mb-2">Synchronizing Data</h2>
-              <p className="text-muted-foreground text-sm">We're importing your products and orders. This may take a moment.</p>
-            </div>
-            <div className="w-full bg-accent h-1.5 rounded-full overflow-hidden">
-              <div className="bg-primary h-full animate-progress-bar w-2/3" />
-            </div>
           </Card>
         )}
 
-        {step === 4 && (
-          <Card className="p-12 text-center space-y-6">
-            <div className="w-20 h-20 bg-secondary/10 rounded-full flex items-center justify-center text-secondary mx-auto mb-2 ">
-              <CheckCircle2 size={48} />
-            </div>
-            <div>
-              <h2 className="text-4xl font-black tracking-[-0.03em] mb-2">You're all set!</h2>
-              <p className="text-muted-foreground text-sm">Your {getPlatform(selectedPlatform).name} store is successfully connected.</p>
-            </div>
-            <Button onClick={() => router.push('/dashboard')} className="w-full group">
-              Go to Dashboard
-              <ArrowRight size={18} className="ms-2 transition-transform group-hover:translate-x-1" />
-            </Button>
-          </Card>
-        )}
+        {error && <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</div>}
+
+        <Button onClick={save} disabled={!ready} isLoading={saving} className="w-full group">
+          {l('Continue', 'متابعة')}
+          <ArrowRight size={18} className="ms-2 transition-transform group-hover:translate-x-1 rtl:rotate-180" />
+        </Button>
       </div>
     </div>
   );

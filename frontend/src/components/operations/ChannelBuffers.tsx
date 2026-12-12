@@ -74,8 +74,8 @@ export default function ChannelBuffers() {
       </summary>
       <p className="text-sm text-muted-foreground mt-3">
         {ar
-          ? "احتفظ بعدد ثابت من الوحدات خارج الكمية المنشورة لكل صنف في القناة. الكمية المنشورة لا تقل عن صفر. لا يطبق هذا على المتجر الرئيسي."
-          : "Withhold a fixed number of units per SKU from each channel’s published quantity, with a minimum published quantity of zero. The master store remains unchanged."}
+          ? "احتفظ بعدد ثابت من الوحدات خارج الكمية المنشورة لكل صنف في القناة. الكمية المنشورة لا تقل عن صفر. لا يطبق هذا على مصدر البيانات."
+          : "Withhold a fixed number of units per SKU from each channel’s published quantity, with a minimum published quantity of zero. The data source remains unchanged."}
       </p>
       <div className="space-y-3 mt-4">
         {channels.map((channel) => (
@@ -86,7 +86,7 @@ export default function ChannelBuffers() {
             <span className="text-sm">{channel.name}</span>
             {channel.is_master ? (
               <span className="text-xs text-muted-foreground">
-                {ar ? "المصدر الرئيسي للمخزون" : "Authoritative master"}
+                {ar ? "مصدر البيانات" : "Data source"}
               </span>
             ) : (
               <form

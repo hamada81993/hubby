@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Info, ArrowRight, ShieldCheck } from 'lucide-react';
+import { Info, ArrowRight, ShieldCheck, PlugZap } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
 import Input from '@/components/ui/Input';
 import Button from '@/components/ui/Button';
@@ -17,6 +17,8 @@ interface ConnectStoreModalProps {
   oauthEnabled?: boolean;
   onClose: () => void;
   onConnected: () => void;
+  /** Edit this saved connection instead of making a new one: the form opens filled in. */
+  editStoreId?: number | null;
 }
 
 /**
@@ -24,14 +26,15 @@ interface ConnectStoreModalProps {
  * approves Hubby on the platform and comes back connected, with nothing to copy. Otherwise
  * (or as a fallback) they paste credentials they control.
  */
-export default function ConnectStoreModal({ platformId, oauthEnabled = false, onClose, onConnected }: ConnectStoreModalProps) {
+export default function ConnectStoreModal({ platformId, oauthEnabled = false, onClose, onConnected, editStoreId = null }: ConnectStoreModalProps) {
   const platform = platformId ? getPlatform(platformId) : null;
   const { locale } = useI18n();
   const ar = locale === 'ar';
   const l = (en: string, arText: string) => (ar ? arText : en);
   // Arabic for the fields of platforms that have it; the rest keep the platform's own labels.
   const odooAr = ar && platform?.id === 'odoo';
-  const showOAuth = platform?.auth === 'oauth' && oauthEnabled;
+  const editing = editStoreId !== null;
+  const showOAuth = !editing && platform?.auth === 'oauth' && oauthEnabled;
   // WooCommerce's approval page lives on the merchant's own store, so its address comes first.
   const oauthNeedsAddress = platform?.id === 'woocommerce' || platform?.id === 'shopify';
 
@@ -46,8 +49,12 @@ export default function ConnectStoreModal({ platformId, oauthEnabled = false, on
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [oauthBusy, setOauthBusy] = useState(false);
   const [error, setError] = useState('');
+  // Which secrets the saved connection already has: left blank, they stay as they are.
+  const [saved, setSaved] = useState<{ key: boolean; secret: boolean } | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean | null; message: string } | null>(null);
 
-  // Reset the form whenever a different platform is opened.
+  // Reset the form whenever a different platform or connection is opened; an edit starts filled in.
   useEffect(() => {
     setName('');
     setDomain('');
@@ -57,7 +64,20 @@ export default function ConnectStoreModal({ platformId, oauthEnabled = false, on
     setRefreshToken('');
     setUseKeys(false);
     setError('');
-  }, [platformId]);
+    setSaved(null);
+    setTestResult(null);
+    if (editStoreId === null) return;
+    api.get(`/stores/${editStoreId}/connection`)
+      .then((res) => {
+        setName(res.data.name ?? '');
+        setDomain(res.data.domain ?? '');
+        setMarket(res.data.market ?? '');
+        setSecret(res.data.login ?? '');
+        setSaved({ key: !!res.data.has_key, secret: !!res.data.has_secret });
+      })
+      .catch(() => setError(l('Could not load this connection.', 'تعذر تحميل بيانات الربط.')));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [platformId, editStoreId]);
 
   if (!platform || !platformId) return null;
 
@@ -94,26 +114,55 @@ export default function ConnectStoreModal({ platformId, oauthEnabled = false, on
     setError('');
     setIsSubmitting(true);
     try {
-      await api.post('/stores/connect', {
-        name: name.trim(),
-        platform: platformId,
-        domain: domain.trim(),
-        // Amazon needs three secrets, sent by name.
-        ...(platformId === 'amazon'
-          ? { credentials: { client_id: token.trim(), client_secret: secret.trim(), refresh_token: refreshToken.trim() } }
-          : { access_token: token.trim(), api_secret: platform.secretLabel && secret.trim() ? secret.trim() : undefined }),
-        market: NEEDS_MARKET.has(platformId) ? market : undefined,
-      });
+      if (editing) {
+        await api.put(`/stores/${editStoreId}/connection`, payload());
+      } else {
+        await api.post('/stores/connect', payload());
+      }
       onConnected();
       onClose();
     } catch (err: any) {
-      const resp = err.response?.data;
-      const firstFieldError = (Object.values(resp?.errors ?? {})[0] as string[] | undefined)?.[0];
-      setError(resp?.message || firstFieldError || l('Could not connect the store.', 'تعذر ربط المتجر.'));
+      // The form keeps everything typed, so only the mistake needs fixing.
+      setError(reason(err) || (editing ? l('Could not save the connection.', 'تعذر حفظ بيانات الربط.') : l('Could not connect the store.', 'تعذر ربط المتجر.')));
     } finally {
       setIsSubmitting(false);
     }
   };
+
+  /** What the form sends. Blank secrets are left out, so an edit keeps the saved ones. */
+  const payload = () => ({
+    name: name.trim(),
+    platform: platformId,
+    domain: domain.trim(),
+    // Amazon needs three secrets, sent by name.
+    ...(platformId === 'amazon'
+      ? { credentials: { client_id: token.trim() || undefined, client_secret: secret.trim() || undefined, refresh_token: refreshToken.trim() || undefined } }
+      : { access_token: token.trim() || undefined, api_secret: platform.secretLabel && secret.trim() ? secret.trim() : undefined }),
+    market: NEEDS_MARKET.has(platformId) ? market : undefined,
+  });
+
+  const reason = (err: any): string | undefined => {
+    const resp = err.response?.data;
+    const firstFieldError = (Object.values(resp?.errors ?? {})[0] as string[] | undefined)?.[0];
+    return resp?.message || firstFieldError;
+  };
+
+  const testConnection = async () => {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const res = await api.post('/stores/test-connection', { ...payload(), store_id: editStoreId ?? undefined });
+      setTestResult({ ok: res.data.ok, message: res.data.ok === null
+        ? l('This platform is checked when you save: the first sync shows whether it works.', 'هذه المنصة تُفحص عند الحفظ: أول مزامنة تُظهر إن كان الربط يعمل.')
+        : res.data.ok ? l('Connected. Hubby can read this store.', 'الربط يعمل. Hubby يستطيع القراءة من هذا المتجر.') : res.data.message });
+    } catch (err: any) {
+      setTestResult({ ok: false, message: reason(err) || l('Could not test the connection.', 'تعذر فحص الربط.') });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const keptHint = l('Saved. Leave blank to keep it.', 'محفوظ. اتركه فارغاً للإبقاء عليه.');
 
   const keysOpen = !showOAuth || useKeys;
   const noonHelpAr = 'في noon partners: Access ← API Users ← Add Service Account. سينزّل noon ملف مفتاح ‎.json‎؛ ارفعه هنا. كود المشروع هو رقم PRJ بجانب اسم شركتك.';
@@ -158,7 +207,7 @@ export default function ConnectStoreModal({ platformId, oauthEnabled = false, on
   );
 
   return (
-    <Modal isOpen={!!platformId} onClose={onClose} title={l(`Connect ${platform.name}`, `ربط ${platform.name}`)} size="lg">
+    <Modal isOpen={!!platformId} onClose={onClose} title={editing ? l(`Edit ${platform.name} connection`, `تعديل ربط ${platform.name}`) : l(`Connect ${platform.name}`, `ربط ${platform.name}`)} size="lg">
       <div className="space-y-6">
         <div className="flex items-center gap-3">
           <div className="p-3 rounded-2xl bg-background border border-border shadow-inner flex items-center justify-center">
@@ -171,7 +220,7 @@ export default function ConnectStoreModal({ platformId, oauthEnabled = false, on
         </div>
 
         {error && (
-          <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+          <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
             {error}
           </div>
         )}
@@ -229,7 +278,7 @@ export default function ConnectStoreModal({ platformId, oauthEnabled = false, on
                   <input
                     type="file"
                     accept=".json,application/json"
-                    required
+                    required={!saved?.key}
                     onChange={async (e) => setToken((await e.target.files?.[0]?.text()) ?? '')}
                     className="block w-full rounded-xl border border-border bg-background p-2.5 text-sm file:me-3 file:rounded-lg file:border-0 file:bg-accent file:px-3 file:py-1.5 file:text-sm file:font-bold file:text-foreground"
                   />
@@ -237,10 +286,11 @@ export default function ConnectStoreModal({ platformId, oauthEnabled = false, on
               ) : (
                 <Input
                   label={odooAr ? 'مفتاح API' : platform.tokenLabel}
-                  placeholder="••••••••••••••••"
+                  placeholder={saved?.key ? `•••• ${keptHint}` : '••••••••••••••••'}
                   value={token}
                   onChange={(e) => setToken(e.target.value)}
-                  required
+                  required={!saved?.key}
+                  autoComplete="off"
                 />
               )}
 
@@ -249,23 +299,42 @@ export default function ConnectStoreModal({ platformId, oauthEnabled = false, on
                   label={odooAr ? 'بريد الدخول' : platform.secretLabel}
                   // Odoo's second field is the login email, not a secret.
                   type={platform.id === 'odoo' ? 'email' : undefined}
-                  placeholder={platform.id === 'odoo' ? 'you@company.com' : '••••••••••••••••'}
+                  placeholder={platform.id === 'odoo' ? 'you@company.com' : saved?.secret ? `•••• ${keptHint}` : '••••••••••••••••'}
                   value={secret}
                   onChange={(e) => setSecret(e.target.value)}
-                  required={!platform.secretOptional}
+                  required={!platform.secretOptional && !(saved?.secret && platform.id !== 'odoo')}
+                  autoComplete="off"
                 />
               )}
 
               {platform.id === 'amazon' && (
                 <Input
                   label="Refresh token"
-                  placeholder="Atzr|••••••••"
+                  placeholder={saved?.secret ? `Atzr|•••• ${keptHint}` : 'Atzr|••••••••'}
                   value={refreshToken}
                   onChange={(e) => setRefreshToken(e.target.value)}
-                  required
+                  required={!saved?.secret}
+                  autoComplete="off"
                 />
               )}
             </>
+          )}
+
+          {keysOpen && (
+            <div className="space-y-2">
+              <Button type="button" variant="outline" className="w-full" isLoading={testing} onClick={testConnection}>
+                <PlugZap size={16} className="me-2" />
+                {l('Test connection', 'جرّب الاتصال')}
+              </Button>
+              {testResult && (
+                <p
+                  role="status"
+                  className={testResult.ok ? 'rounded-xl bg-positive/15 p-3 text-sm text-positive' : testResult.ok === null ? 'rounded-xl bg-muted p-3 text-sm text-muted-foreground' : 'rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive'}
+                >
+                  {testResult.message}
+                </p>
+              )}
+            </div>
           )}
 
           <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
@@ -279,7 +348,7 @@ export default function ConnectStoreModal({ platformId, oauthEnabled = false, on
             </Button>
             {keysOpen && (
               <Button type="submit" variant="primary" className="flex-1" isLoading={isSubmitting}>
-                {l(platform.id === 'odoo' ? 'Connect Odoo' : 'Connect store', platform.id === 'odoo' ? 'اربط أودو' : 'اربط المتجر')}
+                {editing ? l('Save', 'حفظ') : l(platform.id === 'odoo' ? 'Connect Odoo' : 'Connect store', platform.id === 'odoo' ? 'اربط أودو' : 'اربط المتجر')}
               </Button>
             )}
           </div>

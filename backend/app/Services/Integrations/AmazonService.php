@@ -4,6 +4,7 @@ namespace App\Services\Integrations;
 
 use App\Models\Order;
 use App\Models\Store;
+use App\Services\Integrations\Contracts\VerifiesConnection;
 use App\Models\Integration;
 use App\Services\Integrations\Contracts\CapturesOrderFees;
 use App\Services\Integrations\Support\AwsSignatureV4;
@@ -29,7 +30,7 @@ use Psr\Http\Message\RequestInterface;
  * `x-amz-access-token` header. Amazon dropped the AWS signature requirement in October 2023;
  * requests are still SigV4-signed when IAM credentials are configured.
  */
-class AmazonService extends BaseIntegrationService implements CapturesOrderFees, SupportsPricePush
+class AmazonService extends BaseIntegrationService implements CapturesOrderFees, SupportsPricePush, VerifiesConnection
 {
     /** country → [SP-API region, marketplace id, Seller Central host, currency]. */
     public const MARKETS = [
@@ -146,6 +147,11 @@ class AmazonService extends BaseIntegrationService implements CapturesOrderFees,
 
             return (string) $response->json('access_token');
         });
+    }
+
+    public function verifyConnection(Store $store): void
+    {
+        $this->verify($store);
     }
 
     /** Checks the keys by asking Amazon which marketplaces the seller takes part in. */

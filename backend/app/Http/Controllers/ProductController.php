@@ -22,8 +22,9 @@ class ProductController extends Controller
             });
         }
 
-        $products = $query->with(['stores', 'variants'])
+        $products = $query->with(['variants'])
             ->paginate($request->get('per_page', 20));
+        Product::loadStores($products);
 
         return response()->json($products);
     }
@@ -32,7 +33,7 @@ class ProductController extends Controller
     {
         $organizationId = $request->header('X-Organization-Id');
         $product = Product::where('organization_id', $organizationId)
-            ->with(['variants', 'platformProducts.store', 'category'])
+            ->with(['variants', 'platformProducts' => fn ($q) => $q->whereHas('store', fn ($s) => $s->where('organization_id', $organizationId)), 'platformProducts.store', 'category'])
             ->findOrFail($id);
 
         return response()->json($product);

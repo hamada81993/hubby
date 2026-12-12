@@ -104,7 +104,7 @@ class StoresPage extends StatelessWidget {
         ]),
         const SizedBox(height: 8),
         Text(
-            'Your master store is the central inventory source. When stock changes there, Hubby pushes the update to every other connected store.',
+            'Your data source holds the real products, stock and prices. When they change there, Hubby sends the update to every other connected store.',
             style: TextStyle(color: AppPalette.mutedForeground, fontSize: 12)),
         const SizedBox(height: 8),
         Row(children: [
@@ -177,7 +177,7 @@ class StoresPage extends StatelessWidget {
                 onPressed: () async {
                   await context.read<ApiClient>().dio.post('/stores/${s['id']}/set-master');
                   if (context.mounted) {
-                    showToast(context, '${s['name']} is now the master store.', ToastKind.success);
+                    showToast(context, '${s['name']} is now your data source.', ToastKind.success);
                     context.read<StoresCubit>().refresh();
                   }
                 },

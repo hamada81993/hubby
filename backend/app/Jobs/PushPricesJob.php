@@ -27,7 +27,7 @@ class PushPricesJob implements ShouldQueue
     public function handle(ChannelCatalogue $catalogue): void
     {
         $store = $this->store->fresh();
-        if (! $store || ! $store->price_list_id || $store->status !== 'connected') {
+        if (! $store || ! $store->price_list_id || $store->status !== 'connected' || ! $store->prices_out) {
             return;
         }
         $service = $this->getService($store);

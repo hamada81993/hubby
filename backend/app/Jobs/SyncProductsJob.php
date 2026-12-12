@@ -49,7 +49,7 @@ class SyncProductsJob implements ShouldQueue
 
         try {
             $this->store->refresh();
-            $canUpdateStock = $this->store->is_master || ! Store::where('organization_id', $this->store->organization_id)->where('is_master', true)->exists();
+            $canUpdateStock = \App\Services\Catalogue\DataSource::storeWritesStock($this->store);
             $service = $this->getService();
             $products = $service->fetchProducts($this->store);
 

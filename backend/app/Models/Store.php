@@ -22,6 +22,9 @@ class Store extends Model
         'safety_stock',
         'allocation_percent',
         'allocation_units',
+        'orders_in',
+        'stock_out',
+        'prices_out',
         'market',
         'channel_warehouse',
         'price_list_id',
@@ -32,6 +35,9 @@ class Store extends Model
         'last_synced_at' => 'datetime',
         'shipping_settings' => 'array',
         'safety_stock' => 'integer',
+        'orders_in' => 'boolean',
+        'stock_out' => 'boolean',
+        'prices_out' => 'boolean',
     ];
 
     /** Warehouses whose stock this store sells. None chosen means the whole stock. */

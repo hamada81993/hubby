@@ -4,6 +4,7 @@ namespace App\Services\Integrations;
 
 use App\Models\Integration;
 use App\Models\Store;
+use App\Services\Integrations\Contracts\VerifiesConnection;
 use App\Services\Integrations\Contracts\SupportsPricePush;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
@@ -27,7 +28,7 @@ use Illuminate\Support\Str;
  * (fulfilled by the partner through the integration). It has no call that lists a seller's
  * whole catalogue, so products come from the master store and are matched to noon by SKU.
  */
-class NoonService extends BaseIntegrationService implements SupportsPricePush
+class NoonService extends BaseIntegrationService implements SupportsPricePush, VerifiesConnection
 {
     /** How far back an order pull looks. */
     private const ORDER_WINDOW_DAYS = 14;
@@ -156,6 +157,11 @@ class NoonService extends BaseIntegrationService implements SupportsPricePush
         }
 
         return $response;
+    }
+
+    public function verifyConnection(Store $store): void
+    {
+        $this->verify($store->integration);
     }
 
     /** Checks the key by asking noon who we are. Throws with noon's reason when it is refused. */

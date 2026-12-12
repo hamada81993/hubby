@@ -5,6 +5,7 @@ namespace App\Services\Integrations;
 use App\Models\Store;
 use App\Models\Integration;
 use App\Services\Integrations\Contracts\SupportsPricePush;
+use App\Services\Integrations\Contracts\VerifiesConnection;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -21,7 +22,7 @@ use Illuminate\Support\Facades\Log;
  * Every country shares that host; the storeFrontCode header picks the market
  * (SA, AE, KW…). Without it Trendyol answers for Türkiye.
  */
-class TrendyolService extends BaseIntegrationService implements SupportsPricePush
+class TrendyolService extends BaseIntegrationService implements SupportsPricePush, VerifiesConnection
 {
     private function apiBase(): string
     {
@@ -70,6 +71,21 @@ class TrendyolService extends BaseIntegrationService implements SupportsPricePus
                 // The market chosen for the store; without the header Trendyol answers for Türkiye.
                 'storeFrontCode' => strtoupper($integration->store?->market ?: config('services.trendyol.storefront', 'SA')),
             ]);
+    }
+
+    /** Asks for one order: the seller ID, the key pair and the country all have to be right. */
+    public function verifyConnection(Store $store): void
+    {
+        $response = $this->getHttpClient($store->integration)
+            ->get($this->sellerEndpoint($store, 'order', '/orders'), ['size' => 1]);
+
+        if ($response->status() === 401 || $response->status() === 403) {
+            throw new \RuntimeException('Trendyol rejected the API key and secret. Copy them again from Seller Center → Account Info → Integration Information.');
+        }
+        if ($response->failed()) {
+            $reason = $response->json('errors.0.message') ?? $response->json('message') ?? "HTTP {$response->status()}";
+            throw new \RuntimeException('Trendyol refused the connection: '.\Illuminate\Support\Str::limit((string) $reason, 160).'. Check the seller ID and the country.');
+        }
     }
 
     public function fetchOrders(Store $store, array $params = []): array

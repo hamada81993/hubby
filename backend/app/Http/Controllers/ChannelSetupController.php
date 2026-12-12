@@ -45,6 +45,9 @@ class ChannelSetupController extends Controller
             'channel_warehouse' => $store->channel_warehouse,
             'warehouse_ids' => $store->warehouses()->pluck('warehouses.id'),
             'price_list_id' => $store->price_list_id,
+            'orders_in' => $store->orders_in,
+            'stock_out' => $store->stock_out,
+            'prices_out' => $store->prices_out,
             'options' => [
                 'markets' => self::MARKETS,
                 'channel_warehouses' => $channelWarehouses,
@@ -66,10 +69,14 @@ class ChannelSetupController extends Controller
             'warehouse_ids' => 'array',
             'warehouse_ids.*' => ['integer', Rule::exists('warehouses', 'id')->where('organization_id', $org->id)],
             'price_list_id' => ['nullable', Rule::exists('price_lists', 'id')->where('organization_id', $org->id)],
+            'orders_in' => 'boolean',
+            'stock_out' => 'boolean',
+            'prices_out' => 'boolean',
         ]);
 
         $priceListChanged = array_key_exists('price_list_id', $data) && (int) $data['price_list_id'] !== (int) $store->price_list_id;
-        $store->update(collect($data)->only(['market', 'channel_warehouse', 'price_list_id'])->all());
+        $pricesTurnedOn = ($data['prices_out'] ?? false) && ! $store->prices_out;
+        $store->update(collect($data)->only(['market', 'channel_warehouse', 'price_list_id', 'orders_in', 'stock_out', 'prices_out'])->all());
         if (array_key_exists('warehouse_ids', $data)) {
             $store->warehouses()->sync($data['warehouse_ids']);
         }
@@ -79,7 +86,7 @@ class ChannelSetupController extends Controller
             ProductVariant::where('organization_id', $org->id)
                 ->chunkById(200, fn ($variants) => $variants->each(fn ($variant) => PushInventoryJob::dispatch($variant)));
         }
-        if ($priceListChanged && $store->price_list_id) {
+        if (($priceListChanged || $pricesTurnedOn) && $store->price_list_id) {
             PushPricesJob::dispatch($store);
         }
 

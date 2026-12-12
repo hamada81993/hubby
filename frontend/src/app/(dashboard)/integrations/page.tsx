@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Boxes, Check, Crown, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Boxes, Check, Crown, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import api from '@/lib/api';
 import { cn } from '@/lib/utils';
 import Button from '@/components/ui/Button';
@@ -27,6 +27,8 @@ export default function IntegrationsPage() {
   const { stores, refresh } = useStores();
   const odoo = stores.filter((s) => s.platform === 'odoo');
   const [connecting, setConnecting] = useState(false);
+  // The Odoo connection being corrected: the form opens with what was typed before.
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [busy, setBusy] = useState<number | null>(null);
   const [requested, setRequested] = useState<string[]>([]);
   const [asking, setAsking] = useState<string | null>(null);
@@ -135,8 +137,8 @@ export default function IntegrationsPage() {
               </div>
               <p className="mt-1 max-w-[62ch] text-sm text-muted-foreground">
                 {l(
-                  'Bring your products, variants, prices and stock from Odoo. Make it the master store and its stock becomes the number every sales channel follows. Hubby only reads; nothing in Odoo is changed.',
-                  'اجلب منتجاتك ومتغيراتها وأسعارها ومخزونها من أودو. اجعله المتجر الرئيسي فيصبح مخزونه الرقم الذي تتبعه كل قنوات البيع. هَبّي يقرأ فقط ولا يغيّر شيئاً في أودو.',
+                  'Bring your products, variants, prices and stock from Odoo. Use it as your data source and its stock becomes the number every sales channel follows. Hubby only reads; nothing in Odoo is changed.',
+                  'اجلب منتجاتك ومتغيراتها وأسعارها ومخزونها من أودو. اجعله مصدر البيانات فيصبح مخزونه الرقم الذي تتبعه كل قنوات البيع. هَبّي يقرأ فقط ولا يغيّر شيئاً في أودو.',
                 )}
               </p>
             </div>
@@ -155,9 +157,9 @@ export default function IntegrationsPage() {
                     <span className={cn('h-2 w-2 shrink-0 rounded-full', failed ? 'bg-destructive' : store.status === 'syncing' ? 'bg-warning' : 'bg-secondary')} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-bold">{store.name}</span>
-                      <span className={cn('block truncate text-xs', failed ? 'text-negative' : 'text-muted-foreground')}>
+                      <span className={cn('block text-xs', failed ? 'break-words text-negative' : 'truncate text-muted-foreground')}>
                         {failed
-                          ? l('Could not read from Odoo. Check the address, the key and the login, then connect again.', 'تعذرت القراءة من أودو. راجع العنوان والمفتاح والبريد ثم أعد الربط.')
+                          ? (store.last_error || l('Could not read from Odoo. Check the address, the key and the login.', 'تعذرت القراءة من أودو. راجع العنوان والمفتاح والبريد.'))
                           : store.status === 'syncing'
                             ? l('Reading your products…', 'جارٍ قراءة منتجاتك…')
                             : store.domain}
@@ -165,7 +167,7 @@ export default function IntegrationsPage() {
                     </span>
                     {store.is_master ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-action px-2.5 py-1 text-[11px] font-bold text-action-foreground">
-                        <Crown size={12} /> {l('Master', 'الرئيسي')}
+                        <Crown size={12} /> {l('Data source', 'مصدر البيانات')}
                       </span>
                     ) : (
                       !failed && (
@@ -174,6 +176,14 @@ export default function IntegrationsPage() {
                         </button>
                       )
                     )}
+                    <button
+                      className={cn('rounded-lg p-2 transition-colors hover:bg-accent hover:text-foreground', failed ? 'text-primary' : 'text-muted-foreground')}
+                      aria-label={l('Edit connection', 'تعديل الربط')}
+                      title={l('Edit connection', 'تعديل الربط')}
+                      onClick={() => setEditingId(store.id)}
+                    >
+                      <Pencil size={15} />
+                    </button>
                     <button
                       className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                       aria-label={t('stores.card.syncNow')}
@@ -214,9 +224,10 @@ export default function IntegrationsPage() {
       </div>
 
       <ConnectStoreModal
-        platformId={connecting ? 'odoo' : null}
+        platformId={connecting || editingId !== null ? 'odoo' : null}
+        editStoreId={editingId}
         oauthEnabled={false}
-        onClose={() => setConnecting(false)}
+        onClose={() => { setConnecting(false); setEditingId(null); }}
         onConnected={refresh}
       />
     </div>

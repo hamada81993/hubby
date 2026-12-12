@@ -16,6 +16,12 @@ class Organization extends Model
         'stock_split_basis',
         'allow_oversell',
         'invoice_source',
+        'data_source',
+        'erp_linked_to_channels',
+    ];
+
+    protected $casts = [
+        'erp_linked_to_channels' => 'boolean',
     ];
 
     public function users(): BelongsToMany

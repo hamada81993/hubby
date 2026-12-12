@@ -57,9 +57,14 @@ class SyncOrdersJob implements ShouldQueue
     {
         if (! $this->store) {
             // Odoo is a product source, not a sales channel: it has no orders to pull.
-            Store::where('platform', '!=', 'odoo')
+            Store::where('platform', '!=', 'odoo')->where('orders_in', true)
                 ->each(fn ($store) => self::dispatch($store, null, null, $this->scheduled));
 
+            return;
+        }
+        $this->store->refresh();
+        if (! $this->store->orders_in) {
+            // The merchant switched orders off for this channel: another system takes them.
             return;
         }
         $log = match (true) {

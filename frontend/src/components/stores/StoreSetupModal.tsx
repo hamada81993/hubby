@@ -12,6 +12,9 @@ interface Setup {
   channel_warehouse: string | null;
   warehouse_ids: number[];
   price_list_id: number | null;
+  orders_in: boolean;
+  stock_out: boolean;
+  prices_out: boolean;
   options: {
     channel_warehouses: { code: string; name: string }[];
     channel_warehouses_error: string | null;
@@ -56,6 +59,9 @@ export default function StoreSetupModal({ store, onClose }: { store: { id: numbe
         channel_warehouse: setup.channel_warehouse,
         warehouse_ids: setup.warehouse_ids,
         price_list_id: setup.price_list_id,
+        orders_in: setup.orders_in,
+        stock_out: setup.stock_out,
+        prices_out: setup.prices_out,
       });
       onClose();
     } catch (err: any) {
@@ -79,6 +85,34 @@ export default function StoreSetupModal({ store, onClose }: { store: { id: numbe
         !error && <p className="py-8 text-center text-sm text-muted-foreground">{l('Loading…', 'جارٍ التحميل…')}</p>
       ) : (
         <div className="space-y-6">
+          <fieldset>
+            <legend className="text-sm font-bold">{l('What Hubby does with this store', 'ما يفعله Hubby مع هذا المتجر')}</legend>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {l('Switch off what another system already handles, so two systems never write the same thing.', 'أوقف ما يتولاه نظام آخر بالفعل، حتى لا يكتب نظامان الشيء نفسه.')}
+            </p>
+            <div className="mt-3 divide-y divide-border rounded-xl border border-border">
+              {([
+                ['orders_in', l('Bring in orders', 'سحب الطلبات'), l('Hubby pulls this store’s orders.', 'يسحب Hubby طلبات هذا المتجر.')],
+                ['stock_out', l('Send stock', 'إرسال المخزون'), l('Hubby sends the quantities this store may sell.', 'يرسل Hubby الكميات المتاحة للبيع في هذا المتجر.')],
+                ['prices_out', l('Send prices', 'إرسال الأسعار'), l('Hubby sends prices from the store’s price list.', 'يرسل Hubby الأسعار من قائمة أسعار المتجر.')],
+              ] as const).map(([key, label, hint]) => (
+                <label key={key} className="flex cursor-pointer items-center gap-3 p-3 text-sm">
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-bold">{label}</span>
+                    <span className="block text-xs text-muted-foreground">{hint}</span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    className="h-5 w-5 accent-[var(--action)]"
+                    checked={setup[key]}
+                    onChange={(e) => setSetup({ ...setup, [key]: e.target.checked })}
+                  />
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
           {NEEDS_MARKET.has(store.platform) && (
             <label className="block">
               <span className="mb-1.5 block text-sm font-bold">{l('Country this store sells in', 'الدولة التي يبيع فيها المتجر')}</span>

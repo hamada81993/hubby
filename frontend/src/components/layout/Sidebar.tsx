@@ -28,7 +28,8 @@ import {
   Plug,
   ClipboardList,
   Link2,
-  Tags
+  Tags,
+  Calculator
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Logo } from '@/components/ui/Logo';
@@ -73,6 +74,7 @@ const menuGroups: { id: string; icon: typeof LayoutDashboard; en: string; ar: st
     ar: 'المالية',
     items: [
       { icon: Coins, key: 'profit', href: '/profit' },
+      { icon: Calculator, key: 'pricing', href: '/pricing' },
       { icon: BarChart3, key: 'analytics', href: '/analytics' },
       { icon: Banknote, key: 'cod', href: '/cod' },
       { icon: FileText, key: 'invoices', href: '/invoices' },

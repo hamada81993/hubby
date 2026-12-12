@@ -1,7 +1,7 @@
 export const stores = {
   en: {
     title: 'Connected Stores',
-    subtitle: 'Manage your multi-channel connections and master sync settings.',
+    subtitle: 'Manage your sales channels and where your data comes from.',
     connect: 'Connect a store',
     loading: 'Loading...',
     add: 'Add',
@@ -12,17 +12,17 @@ export const stores = {
       errors: 'Errors',
     },
     master: {
-      title: 'Master Store',
+      title: 'Data source',
       description:
-        'Your master store is the central inventory source. When stock changes there, Hubby automatically pushes the update to every other connected store.',
+        'Your data source holds the real products, stock and prices. When they change there, Hubby sends the update to every other connected store.',
       lastNetworkSync: 'Last network sync',
-      badge: 'Master Store',
+      badge: 'Data source',
     },
     card: {
       lastSynced: 'Last synced',
       syncError: 'Last sync failed — your credentials may have expired. Reconnect to fix it.',
       reconnect: 'Reconnect',
-      setMaster: 'Set as Master',
+      setMaster: 'Use as data source',
       syncNow: 'Sync now',
       disconnect: 'Disconnect',
     },
@@ -43,7 +43,7 @@ export const stores = {
   },
   ar: {
     title: 'المتاجر المرتبطة',
-    subtitle: 'أدر اتصالاتك متعددة القنوات وإعدادات المزامنة الرئيسية.',
+    subtitle: 'أدر قنوات البيع ومصدر بياناتك.',
     connect: 'ربط متجر',
     loading: 'جارٍ التحميل...',
     add: 'إضافة',
@@ -54,17 +54,17 @@ export const stores = {
       errors: 'أخطاء',
     },
     master: {
-      title: 'المتجر الرئيسي',
+      title: 'مصدر البيانات',
       description:
-        'المتجر الرئيسي هو المصدر المركزي للمخزون. عند تغيّر المخزون فيه، يقوم Hubby تلقائيًا بدفع التحديث إلى كل متجر آخر مرتبط.',
+        'مصدر البيانات فيه المنتجات والمخزون والأسعار الحقيقية. عند تغيّرها فيه، يرسل Hubby التحديث إلى كل متجر آخر مرتبط.',
       lastNetworkSync: 'آخر مزامنة للشبكة',
-      badge: 'المتجر الرئيسي',
+      badge: 'مصدر البيانات',
     },
     card: {
       lastSynced: 'آخر مزامنة',
       syncError: 'فشلت آخر مزامنة — قد تكون بيانات اعتمادك منتهية الصلاحية. أعد الربط لإصلاح ذلك.',
       reconnect: 'إعادة الربط',
-      setMaster: 'تعيين كمتجر رئيسي',
+      setMaster: 'اجعله مصدر البيانات',
       syncNow: 'مزامنة الآن',
       disconnect: 'قطع الاتصال',
     },

@@ -4,6 +4,7 @@ namespace App\Services\Integrations;
 
 use App\Models\Integration;
 use App\Models\Store;
+use App\Services\Integrations\Contracts\VerifiesConnection;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
@@ -20,7 +21,7 @@ use RuntimeException;
  * key. Older versions use the classic JSON-RPC external API, which also needs the database
  * name and the login.
  */
-class OdooService extends BaseIntegrationService
+class OdooService extends BaseIntegrationService implements VerifiesConnection
 {
     private const PAGE = 200;
 
@@ -247,6 +248,13 @@ class OdooService extends BaseIntegrationService
         }
 
         return $result;
+    }
+
+    /** Signs in and counts the products this key may read: the address, database, login and key all at once. */
+    public function verifyConnection(Store $store): void
+    {
+        unset($this->session[$store->id]);
+        $this->call($store, 'product.product', 'search_count', ['domain' => []]);
     }
 
     public function updateInventory(Store $store, string $sku, int $qty): bool

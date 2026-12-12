@@ -42,6 +42,8 @@ class PushInventoryJob implements ShouldQueue
         $organization = $this->variant->product->organization;
         $stores = $organization->stores()
             ->where('status', 'connected')
+            // The merchant switched stock off for this channel: something else keeps it.
+            ->where('stock_out', true)
             ->when($this->sourceStore, function ($query) {
                 return $query->where('id', '!=', $this->sourceStore->id);
             })

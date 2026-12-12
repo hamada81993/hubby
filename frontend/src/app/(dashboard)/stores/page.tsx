@@ -7,7 +7,8 @@ import {
   Trash2,
   Crown,
   Plus,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Pencil
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import api from '@/lib/api';
@@ -19,6 +20,7 @@ import { useStores } from '@/components/providers/StoresProvider';
 import { useI18n } from '@/i18n';
 import ChannelBuffers from '@/components/operations/ChannelBuffers';
 import StockAllocation from '@/components/operations/StockAllocation';
+import DataSourceBanner from '@/components/stores/DataSourceBanner';
 
 /** Visual treatment for each real store status the backend reports. Labels are
  *  looked up at render time via `t('stores.status.<status>')`. */
@@ -50,6 +52,8 @@ export default function StoresPage() {
   const stores = allStores.filter((s) => !INTEGRATION_IDS.has(s.platform));
   const [busyId, setBusyId] = useState<number | null>(null);
   const [connectPlatform, setConnectPlatform] = useState<PlatformId | null>(null);
+  // A saved connection being corrected: the form opens with what was typed before.
+  const [editing, setEditing] = useState<{ id: number; platform: PlatformId } | null>(null);
   const [oauthEnabled, setOauthEnabled] = useState<Record<string, boolean>>({});
   const [channels, setChannels] = useState<{ store_id: number; orders: number; net_revenue: string }[] | null>(null);
   const [syncingAll, setSyncingAll] = useState(false);
@@ -153,7 +157,7 @@ export default function StoresPage() {
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <p className="text-sm text-muted-foreground">
-            {l(`${summary.total} connected · ${summary.connected} live · ${needsYou} need you`, `${summary.total} متصلة · ${summary.connected} مباشرة · ${needsYou} تحتاج تدخلك`)}
+            {l(`${summary.total} stores · ${summary.connected} live${summary.syncing ? ` · ${summary.syncing} syncing` : ''} · ${needsYou} need you`, `${summary.total} متاجر · ${summary.connected} مباشرة${summary.syncing ? ` · ${summary.syncing} تتزامن` : ''} · ${needsYou} تحتاج تدخلك`)}
           </p>
           <h1 className="mt-1 text-[28px] leading-tight font-black tracking-[-0.025em]">
             {l('Every door you sell through.', 'كل باب تبيع منه.')}
@@ -170,6 +174,8 @@ export default function StoresPage() {
           </Button>
         </div>
       </div>
+
+      <DataSourceBanner stores={allStores} />
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-[18px]">
         {stores.map((store) => {
@@ -196,9 +202,9 @@ export default function StoresPage() {
                     <h2 className="truncate text-xl font-black tracking-[-0.02em]">{store.name}</h2>
                     <span className={cn(
                       'shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold',
-                      reconnectable ? 'bg-negative/15 text-negative' : store.is_master ? 'bg-action text-action-foreground' : 'bg-positive/15 text-positive',
+                      reconnectable ? 'bg-negative/15 text-negative' : store.is_master ? 'bg-action text-action-foreground' : status === 'syncing' ? 'bg-warning/15 text-warning' : 'bg-positive/15 text-positive',
                     )}>
-                      {reconnectable ? l('Needs you', 'يحتاج تدخلك') : store.is_master ? l('Master', 'الرئيسي') : l('Live', 'مباشر')}
+                      {reconnectable ? l('Needs you', 'يحتاج تدخلك') : store.is_master ? l('Data source', 'مصدر البيانات') : status === 'syncing' ? l('Syncing', 'يتزامن') : l('Live', 'مباشر')}
                     </span>
                   </div>
                   <p className="truncate text-xs text-muted-foreground">{store.domain || getPlatform(store.platform).name}</p>
@@ -209,7 +215,7 @@ export default function StoresPage() {
                 {[
                   { value: channel ? String(channel.orders) : '—', label: l('orders, 30 days', 'طلب، 30 يوماً') },
                   { value: channel ? Math.round(Number(channel.net_revenue)).toLocaleString('en-US') : '—', label: l('net revenue', 'صافي الإيرادات') },
-                  { value: share === null ? '—' : `${share}%`, label: l('of revenue', 'من الإيرادات') },
+                  { value: share === null ? '—' : `${share}%`, label: l('of all stores’ revenue', 'من إيرادات كل المتاجر') },
                 ].map((stat) => (
                   <div key={stat.label} className="min-w-0">
                     <p className="truncate text-[26px] font-black leading-none tracking-[-0.03em] tabular-nums">{stat.value}</p>
@@ -219,15 +225,19 @@ export default function StoresPage() {
               </div>
 
               <div className="mt-auto flex items-center gap-2 text-xs">
-                <span className={cn('h-2 w-2 shrink-0 rounded-full', meta.dot)} />
-                <span className={cn('min-w-0 flex-1 truncate', reconnectable ? 'text-negative' : 'text-muted-foreground')}>
+                <span className={cn('h-2 w-2 shrink-0 rounded-full', meta.dot)} aria-hidden="true" />
+                <span className={cn('min-w-0 flex-1 leading-snug', reconnectable ? 'text-negative' : 'text-muted-foreground')}>
                   {status === 'error'
-                    ? t('stores.card.syncError')
-                    : `${t('stores.card.lastSynced')} ${timeAgo(t, store.last_synced_at)}`}
+                    ? (store.last_error || t('stores.card.syncError'))
+                    : status === 'syncing' && !store.last_synced_at
+                      ? l('First sync running: products and orders are on their way.', 'أول مزامنة شغالة: المنتجات والطلبات في الطريق.')
+                      : status === 'syncing'
+                        ? l('Syncing now', 'يتزامن الآن')
+                        : `${t('stores.card.lastSynced')} ${timeAgo(t, store.last_synced_at)}`}
                 </span>
                 {reconnectable ? (
-                  <button className="font-bold text-primary hover:underline" onClick={() => setConnectPlatform(store.platform as PlatformId)}>
-                    {t('stores.card.reconnect')}
+                  <button className="font-bold text-primary hover:underline" onClick={() => setEditing({ id: store.id, platform: store.platform as PlatformId })}>
+                    {l('Fix connection', 'تعديل الربط')}
                   </button>
                 ) : (
                   <>
@@ -236,6 +246,14 @@ export default function StoresPage() {
                         {t('stores.card.setMaster')}
                       </button>
                     )}
+                    <button
+                      className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                      title={l('Edit connection', 'تعديل الربط')}
+                      aria-label={l('Edit connection', 'تعديل الربط')}
+                      onClick={() => setEditing({ id: store.id, platform: store.platform as PlatformId })}
+                    >
+                      <Pencil size={15} />
+                    </button>
                     <button
                       className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                       title={l('Set up: country, warehouses, price list', 'إعداد: الدولة والمخازن وقائمة الأسعار')}
@@ -303,9 +321,10 @@ export default function StoresPage() {
       <StoreSetupModal store={setupStore} onClose={() => setSetupStore(null)} />
 
       <ConnectStoreModal
-        platformId={connectPlatform}
+        platformId={editing?.platform ?? connectPlatform}
+        editStoreId={editing?.id ?? null}
         oauthEnabled={connectPlatform ? !!oauthEnabled[connectPlatform] : false}
-        onClose={() => setConnectPlatform(null)}
+        onClose={() => { setConnectPlatform(null); setEditing(null); }}
         onConnected={refresh}
       />
     </div>

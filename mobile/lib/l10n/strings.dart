@@ -257,8 +257,8 @@ class AppStrings {
       'inventory.inSync': 'In sync',
       // stores
       'stores.title': 'Connected Stores',
-      'stores.masterStore': 'Master store',
-      'stores.setMaster': 'Set as master',
+      'stores.masterStore': 'Data source',
+      'stores.setMaster': 'Use as data source',
       'stores.firstStore': 'Link your first store to start syncing across channels.',
       // settings
       'settings.profile': 'Profile',
@@ -527,8 +527,8 @@ class AppStrings {
       'inventory.connectPrompt': 'اربط متجرًا لتتبّع المخزون ومزامنته.',
       'inventory.inSync': 'متزامن',
       'stores.title': 'المتاجر المرتبطة',
-      'stores.masterStore': 'المتجر الرئيسي',
-      'stores.setMaster': 'تعيين كمتجر رئيسي',
+      'stores.masterStore': 'مصدر البيانات',
+      'stores.setMaster': 'اجعله مصدر البيانات',
       'stores.firstStore': 'اربط متجرك الأول لتبدأ المزامنة عبر القنوات.',
       'settings.profile': 'الملف الشخصي',
       'settings.fullName': 'الاسم الكامل',

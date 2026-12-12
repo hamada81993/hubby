@@ -109,7 +109,7 @@ export default function StockAllocation() {
     <section className="rounded-[28px] border border-border bg-card p-6">
       <h2 className="text-lg font-bold">{l("How stock is shared", "طريقة توزيع المخزون")}</h2>
       <p className="mt-1 text-sm text-muted-foreground">
-        {l("Your master store holds the real number. This decides what each sales channel is told.", "متجرك الرئيسي يحمل الرقم الحقيقي. هذا الإعداد يحدد ما يُعرض في كل قناة بيع.")}
+        {l("Your data source holds the real number. This decides what each sales channel is told.", "مصدر بياناتك يحمل الرقم الحقيقي. هذا الإعداد يحدد ما يُعرض في كل قناة بيع.")}
       </p>
 
       <div role="radiogroup" aria-label={l("How stock is shared", "طريقة توزيع المخزون")} className="mt-5 grid gap-3 lg:grid-cols-3">
