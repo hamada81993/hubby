@@ -24,6 +24,14 @@ class SyncErrorTextTest extends TestCase
         $this->assertSame('Could not find the Odoo server erp.example.com.', SyncErrorText::clean('Could not find the Odoo server erp.example.com.'));
     }
 
+    public function test_database_errors_do_not_show_the_server_or_the_query()
+    {
+        $raw = "SQLSTATE[22001]: String data, right truncated: 1406 Data too long for column 'name' at row 1 (Connection: mysql, Host: mysql, Port: 3306, Database: hubby_global, SQL: insert into `products` ...)";
+
+        $this->assertSame("A product's name is longer than Hubby can store.", SyncErrorText::clean($raw));
+        $this->assertSame('Hubby could not save some of this data. Our team has the details.', SyncErrorText::clean('SQLSTATE[23000]: Integrity constraint violation (Connection: mysql, Host: db)'));
+    }
+
     public function test_network_failures_do_not_say_what_the_server_can_reach()
     {
         $this->assertSame(

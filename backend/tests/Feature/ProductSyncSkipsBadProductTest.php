@@ -58,6 +58,14 @@ class ProductSyncSkipsBadProductTest extends TestCase
         $this->assertTrue(Product::where('sku', 'G-1')->exists());
     }
 
+    public function test_a_name_longer_than_the_column_is_cut_not_refused()
+    {
+        $log = $this->runSync([['id' => 7, 'name' => str_repeat('ب', 400), 'sku' => 'LONG-1', 'price' => ['amount' => 5], 'quantity' => 1]]);
+
+        $this->assertSame('success', $log->status);
+        $this->assertSame(255, mb_strlen(Product::where('sku', 'LONG-1')->value('name')));
+    }
+
     public function test_when_nothing_can_be_saved_the_sync_fails_with_the_first_reason()
     {
         $log = $this->runSync([['name' => 'Broken']]);

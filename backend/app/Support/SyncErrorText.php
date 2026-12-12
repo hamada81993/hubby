@@ -34,6 +34,14 @@ class SyncErrorText
             return 'Hubby could not reach the store\'s server. Check the address and that it is online.';
         }
 
+        // A database error names the server, the database and the whole query: only its meaning is shown.
+        if (preg_match("/Data too long for column '([^']+)'/", $message, $m)) {
+            return "A product's {$m[1]} is longer than Hubby can store.";
+        }
+        if (str_contains($message, 'SQLSTATE')) {
+            return 'Hubby could not save some of this data. Our team has the details.';
+        }
+
         $text = $message;
         $forms = [];
         foreach (array_unique($secrets) as $secret) {

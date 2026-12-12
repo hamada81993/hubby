@@ -103,7 +103,8 @@ class SyncProductsJob implements ShouldQueue
 
         $product = Product::firstOrNew(['organization_id' => $this->store->organization_id, 'sku' => $mappedData['sku']]);
         $product->fill([
-            'name' => $mappedData['name'], 'description' => $mappedData['description'],
+            // Platforms allow longer names than the column holds (an Odoo name can run past 255).
+            'name' => mb_substr((string) $mappedData['name'], 0, 255), 'description' => $mappedData['description'],
             'price' => $mappedData['price'], 'image_url' => $mappedData['image_url'],
         ]);
         if (! $product->exists || $canUpdateStock) {
