@@ -41,9 +41,12 @@ class OperationsTest extends TestCase
         $org = $this->makeOrganization($user);
         $user->organizations()->attach($org->id, ['role' => 'owner']);
         $store = Store::create(['organization_id' => $org->id, 'name' => 'Shop', 'platform' => 'shopify']);
-        SyncLog::create(['store_id' => $store->id, 'type' => 'orders', 'status' => 'failed', 'message' => 'secret-access-token']);
+        $store->integration()->create(['access_token' => 'secret-access-token']);
+        // The provider echoed the store's own token back in its error: the reason is shown, the token is not.
+        SyncLog::create(['store_id' => $store->id, 'type' => 'orders', 'status' => 'failed', 'message' => 'Shopify said 401 for token secret-access-token']);
         $this->actingAs($user)->withHeader('X-Organization-Id', $org->id)
-            ->getJson('/api/operations/health')->assertOk()->assertDontSee('secret-access-token')->assertJsonPath('0.state', 'failed');
+            ->getJson('/api/operations/health')->assertOk()->assertDontSee('secret-access-token')->assertJsonPath('0.state', 'failed')
+            ->assertJsonPath('0.logs.0.message', 'Shopify said 401 for token [hidden]');
         $this->postJson('/api/stores/'.$store->id.'/sync')->assertOk();
         $this->postJson('/api/stores/'.$store->id.'/sync')->assertOk();
         Queue::assertPushed(SyncOrdersJob::class, 1);

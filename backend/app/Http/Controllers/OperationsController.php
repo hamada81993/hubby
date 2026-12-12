@@ -81,11 +81,16 @@ class OperationsController extends Controller
 
     public function health(Request $request)
     {
-        $stores = Store::where('organization_id', $request->header('X-Organization-Id'))->with('integration:id,store_id,expires_at')->get();
+        $stores = Store::where('organization_id', $request->header('X-Organization-Id'))->with('integration')->get();
 
         return response()->json($stores->map(function ($store) {
-            // Only expose structured state; provider error strings can contain credentials.
-            $logs = SyncLog::where('store_id', $store->id)->latest('id')->limit(15)->get(['id', 'type', 'status', 'created_at', 'updated_at']);
+            // Provider error strings can contain credentials, so a failed job's reason is cleaned first.
+            $logs = SyncLog::where('store_id', $store->id)->latest('id')->limit(15)->get(['id', 'type', 'status', 'message', 'created_at', 'updated_at'])
+                ->map(function (SyncLog $log) use ($store) {
+                    $log->message = $log->status === 'failed' ? \App\Support\SyncErrorText::clean($log->message, $store->integration) : null;
+
+                    return $log;
+                });
             $latest = SyncLog::whereIn('id', SyncLog::where('store_id', $store->id)->selectRaw('MAX(id)')->groupBy('type'))
                 ->get(['id', 'type', 'status', 'updated_at']);
             $running = $latest->contains(fn ($log) => in_array($log->status, ['queued', 'in_progress']));

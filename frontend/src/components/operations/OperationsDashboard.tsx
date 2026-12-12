@@ -33,7 +33,7 @@ type Health = {
   last_synced_at: string | null;
   credential_expires_at: string | null;
   refund_push_supported: boolean;
-  logs: { id: number; type: string; status: string; updated_at: string }[];
+  logs: { id: number; type: string; status: string; message?: string | null; updated_at: string }[];
 };
 type Profit = {
   orders: number;
@@ -221,12 +221,14 @@ export default function OperationsDashboard() {
           "تم طلب المزامنة. يتم تحديث الحالة تلقائياً.",
         ),
       );
-    } catch {
+    } catch (error) {
+      const reason = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
       setNotice(
-        l(
-          "Could not start sync. Please retry.",
-          "تعذر بدء المزامنة. حاول مرة أخرى.",
-        ),
+        reason ||
+          l(
+            "Could not start sync. Please retry.",
+            "تعذر بدء المزامنة. حاول مرة أخرى.",
+          ),
       );
     } finally {
       setBusy(null);
@@ -666,10 +668,13 @@ export default function OperationsDashboard() {
                     {l("Recent jobs", "المهام الأخيرة")}
                   </summary>
                   {s.logs.map((log) => (
-                    <p key={log.id} className="py-1">
-                      {log.type} · {log.status} ·{" "}
-                      {new Date(log.updated_at).toLocaleString(locale)}
-                    </p>
+                    <div key={log.id} className="py-1">
+                      <p>
+                        {log.type} · {log.status} ·{" "}
+                        {new Date(log.updated_at).toLocaleString(locale)}
+                      </p>
+                      {log.message && <p className="mt-0.5 break-words text-negative">{log.message}</p>}
+                    </div>
                   ))}
                 </details>
                 <button
