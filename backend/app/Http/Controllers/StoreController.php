@@ -4,14 +4,18 @@ namespace App\Http\Controllers;
 
 use App\Jobs\SyncOrdersJob;
 use App\Jobs\SyncProductsJob;
-use App\Services\Integrations\AmazonService;
-use App\Services\Integrations\NoonService;
 use App\Models\Organization;
 use App\Models\Store;
 use App\Models\SyncLog;
+use App\Services\Integrations\AmazonService;
+use App\Services\Integrations\NoonService;
+use App\Support\SyncErrorText;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\Rule;
 
 class StoreController extends Controller
 {
@@ -24,7 +28,7 @@ class StoreController extends Controller
         $stores->each(function (Store $store) {
             $last = SyncLog::where('store_id', $store->id)->whereIn('status', ['success', 'failed'])
                 ->whereIn('type', ['products', 'orders', 'inventory'])->latest('id')->first(['status', 'message']);
-            $store->setAttribute('last_error', $last?->status === 'failed' ? \App\Support\SyncErrorText::clean($last->message, $store->integration) : null);
+            $store->setAttribute('last_error', $last?->status === 'failed' ? SyncErrorText::clean($last->message, $store->integration) : null);
         });
 
         return response()->json($stores);
@@ -65,7 +69,7 @@ class StoreController extends Controller
             // Some platforms need a second secret (e.g. WooCommerce consumer secret).
             'api_secret' => 'nullable|string',
             // The country the store sells in, for channels that span countries (noon, Trendyol).
-            'market' => ['nullable', \Illuminate\Validation\Rule::in(ChannelSetupController::MARKETS)],
+            'market' => ['nullable', Rule::in(ChannelSetupController::MARKETS)],
         ]);
 
         // noon connects with a service-account key file rather than a token.
@@ -150,7 +154,15 @@ class StoreController extends Controller
         $organizationId = $request->header('X-Organization-Id');
         $store = Store::where('organization_id', $organizationId)->findOrFail($id);
 
-        $this->queueSync($store);
+        try {
+            $this->queueSync($store);
+        } catch (LockTimeoutException) {
+            return response()->json(['message' => 'A sync for this store is being started already. Try again in a few seconds.'], 409);
+        } catch (\Throwable $e) {
+            Log::error("Could not queue a sync for store {$store->id}: ".$e->getMessage());
+
+            return response()->json(['message' => 'Could not start the sync: Hubby\'s job queue did not accept it. Try again in a minute; if it keeps failing, contact support.'], 503);
+        }
 
         return response()->json(['message' => 'Syncing started in the background']);
     }
@@ -209,7 +221,7 @@ class StoreController extends Controller
                         SyncProductsJob::dispatch($store, $log->id);
                     }
                 } catch (\Throwable $e) {
-                    $log->update(['status' => 'failed']);
+                    $log->update(['status' => 'failed', 'message' => 'Could not queue the sync: Hubby\'s job queue did not accept it.']);
                     throw $e;
                 }
             }

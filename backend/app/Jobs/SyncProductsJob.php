@@ -8,7 +8,9 @@ use App\Models\ProductCost;
 use App\Models\ProductVariant;
 use App\Models\Store;
 use App\Models\SyncLog;
+use App\Services\Catalogue\OdooExtrasSync;
 use App\Services\Integrations\IntegrationFactory;
+use App\Services\Integrations\OdooService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -53,63 +55,80 @@ class SyncProductsJob implements ShouldQueue
             $service = $this->getService();
             $products = $service->fetchProducts($this->store);
 
+            // One product the platform sends badly must not stop the rest: it is skipped and named.
+            $skipped = [];
             foreach ($products as $productData) {
-                $mappedData = $this->mapProductData($productData);
-                // Stock is pushed per variant, so a product without options is its own single variant.
-                if (($mappedData['variants'] ?? []) === []) {
-                    $mappedData['variants'] = [[
-                        'external_id' => (string) ($productData['id'] ?? $mappedData['sku']),
-                        'name' => $mappedData['name'],
-                        'sku' => $mappedData['sku'],
-                        'price' => $mappedData['price'],
-                        'stock' => $mappedData['stock'],
-                    ]];
-                }
-
-                $product = Product::firstOrNew(['organization_id' => $this->store->organization_id, 'sku' => $mappedData['sku']]);
-                $product->fill([
-                    'name' => $mappedData['name'], 'description' => $mappedData['description'],
-                    'price' => $mappedData['price'], 'image_url' => $mappedData['image_url'],
-                ]);
-                if (! $product->exists || $canUpdateStock) {
-                    $product->stock = $mappedData['stock'];
-                }
-                $product->save();
-
-                foreach ($mappedData['variants'] as $variantData) {
-                    $variant = ProductVariant::firstOrNew(['product_id' => $product->id, 'sku' => $variantData['sku']]);
-                    $variant->fill(['price' => $variantData['price']]);
-                    if (! $variant->exists || $canUpdateStock) {
-                        $variant->stock = $variantData['stock'];
-                    }
-                    $variant->save();
-                    $this->recordCost($variant, $variantData['cost'] ?? null);
-
-                    PlatformProduct::updateOrCreate(
-                        [
-                            'product_variant_id' => $variant->id,
-                            'store_id' => $this->store->id,
-                        ],
-                        [
-                            'external_id' => $variantData['external_id'],
-                        ]
-                    );
+                try {
+                    $this->saveProduct($productData, $canUpdateStock);
+                } catch (\Throwable $e) {
+                    $skipped[] = ($productData['default_code'] ?? $productData['sku'] ?? $productData['id'] ?? '?').': '.$e->getMessage();
+                    Log::warning("SyncProductsJob skipped a product for store {$this->store->id}: ".$e->getMessage());
                 }
             }
 
-            if ($service instanceof \App\Services\Integrations\OdooService) {
+            if ($service instanceof OdooService) {
                 // Stock per warehouse and price lists, for merchants who use them in Odoo.
-                $extras = new \App\Services\Catalogue\OdooExtrasSync($service);
+                $extras = new OdooExtrasSync($service);
                 $extras->warehouses($this->store);
                 $extras->priceLists($this->store);
             }
 
-            $log->update(['status' => 'success']);
+            $total = is_countable($products) ? count($products) : count($skipped);
+            if ($skipped !== [] && count($skipped) >= $total) {
+                throw new \RuntimeException('No product could be saved. First problem: '.$skipped[0]);
+            }
+            $log->update(['status' => 'success', 'message' => $skipped === [] ? null
+                : count($skipped).' product(s) skipped. First: '.$skipped[0]]);
             $this->store->update(['status' => 'connected', 'last_synced_at' => now()]);
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             Log::error("SyncProductsJob failed for store {$this->store->id}: ".$e->getMessage());
-            $log->update(['status' => 'failed', 'message' => $e->getMessage()]);
+            $log->update(['status' => 'failed', 'message' => $e->getMessage() ?: get_class($e)]);
             $this->store->update(['status' => 'error']);
+        }
+    }
+
+    private function saveProduct(array $productData, bool $canUpdateStock): void
+    {
+        $mappedData = $this->mapProductData($productData);
+        // Stock is pushed per variant, so a product without options is its own single variant.
+        if (($mappedData['variants'] ?? []) === []) {
+            $mappedData['variants'] = [[
+                'external_id' => (string) ($productData['id'] ?? $mappedData['sku']),
+                'name' => $mappedData['name'],
+                'sku' => $mappedData['sku'],
+                'price' => $mappedData['price'],
+                'stock' => $mappedData['stock'],
+            ]];
+        }
+
+        $product = Product::firstOrNew(['organization_id' => $this->store->organization_id, 'sku' => $mappedData['sku']]);
+        $product->fill([
+            'name' => $mappedData['name'], 'description' => $mappedData['description'],
+            'price' => $mappedData['price'], 'image_url' => $mappedData['image_url'],
+        ]);
+        if (! $product->exists || $canUpdateStock) {
+            $product->stock = $mappedData['stock'];
+        }
+        $product->save();
+
+        foreach ($mappedData['variants'] as $variantData) {
+            $variant = ProductVariant::firstOrNew(['product_id' => $product->id, 'sku' => $variantData['sku']]);
+            $variant->fill(['price' => $variantData['price']]);
+            if (! $variant->exists || $canUpdateStock) {
+                $variant->stock = $variantData['stock'];
+            }
+            $variant->save();
+            $this->recordCost($variant, $variantData['cost'] ?? null);
+
+            PlatformProduct::updateOrCreate(
+                [
+                    'product_variant_id' => $variant->id,
+                    'store_id' => $this->store->id,
+                ],
+                [
+                    'external_id' => $variantData['external_id'],
+                ]
+            );
         }
     }
 

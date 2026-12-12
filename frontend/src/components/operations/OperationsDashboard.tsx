@@ -221,12 +221,14 @@ export default function OperationsDashboard() {
           "تم طلب المزامنة. يتم تحديث الحالة تلقائياً.",
         ),
       );
-    } catch {
+    } catch (error) {
+      const reason = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
       setNotice(
-        l(
-          "Could not start sync. Please retry.",
-          "تعذر بدء المزامنة. حاول مرة أخرى.",
-        ),
+        reason ||
+          l(
+            "Could not start sync. Please retry.",
+            "تعذر بدء المزامنة. حاول مرة أخرى.",
+          ),
       );
     } finally {
       setBusy(null);
