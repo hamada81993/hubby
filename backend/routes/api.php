@@ -121,6 +121,7 @@ Route::middleware('auth:sanctum')->group(function () {
         // Products
         Route::get('/listing-quality', [ListingQualityController::class, 'index']);
         Route::get('/products', [ProductController::class, 'index']);
+        Route::get('/products/summary', [ProductController::class, 'summary']);
         Route::post('/products', [ProductController::class, 'store']);
         Route::get('/products/{id}', [ProductController::class, 'show']);
         Route::put('/products/{id}', [ProductController::class, 'update']);

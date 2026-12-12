@@ -37,20 +37,22 @@ class EnsureCostAccess
             return response()->json(['message' => 'Unauthorized organization access'], 403);
         }
 
-        $member = $organization->users()->where('users.id', $user->id)->first();
-        $callerRole = $member?->pivot->role;
-
-        $required = $organization->cost_visibility_role ?? 'admin';
-
-        $callerRank = self::RANK[$callerRole] ?? 0;
-        $requiredRank = self::RANK[$required] ?? self::RANK['admin'];
-
-        if ($callerRank < $requiredRank) {
+        if (! self::allows($organization, $user)) {
             return response()->json([
                 'message' => 'You do not have permission to view cost and profit data.',
             ], 403);
         }
 
         return $next($request);
+    }
+
+    /** Whether this user may see cost data in this organization, for screens that only hide a figure. */
+    public static function allows(Organization $organization, $user): bool
+    {
+        $member = $organization->users()->where('users.id', $user->id)->first();
+        $callerRank = self::RANK[$member?->pivot->role] ?? 0;
+        $requiredRank = self::RANK[$organization->cost_visibility_role ?? 'admin'] ?? self::RANK['admin'];
+
+        return $callerRank >= $requiredRank;
     }
 }

@@ -4,8 +4,10 @@ namespace Tests\Feature;
 
 use App\Jobs\SyncProductsJob;
 use App\Models\Product;
+use App\Models\ProductCost;
 use App\Models\ProductVariant;
 use App\Models\Store;
+use App\Models\SyncLog;
 use App\Models\User;
 use App\Services\Integrations\OdooService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -90,10 +92,10 @@ class OdooProductSyncTest extends TestCase
         // The cost price comes across once, and a hand-entered cost is left alone afterwards.
         $this->assertDatabaseHas('product_costs', ['sku' => 'OUD-50', 'unit_cost' => 96, 'source' => 'api']);
         $this->assertDatabaseMissing('product_costs', ['sku' => '6281000000017']);
-        \App\Models\ProductCost::where('sku', 'OUD-50')->update(['source' => 'manual', 'unit_cost' => 80]);
+        ProductCost::where('sku', 'OUD-50')->update(['source' => 'manual', 'unit_cost' => 80]);
         (new SyncProductsJob($store))->handle();
-        $this->assertSame(1, \App\Models\ProductCost::where('sku', 'OUD-50')->count());
-        $this->assertEquals(80, \App\Models\ProductCost::where('sku', 'OUD-50')->value('unit_cost'));
+        $this->assertSame(1, ProductCost::where('sku', 'OUD-50')->count());
+        $this->assertEquals(80, ProductCost::where('sku', 'OUD-50')->value('unit_cost'));
     }
 
     public function test_odoo_19_is_read_with_the_api_key_alone(): void
@@ -114,6 +116,30 @@ class OdooProductSyncTest extends TestCase
 
         $this->assertSame('connected', $store->fresh()->status);
         $this->assertDatabaseHas('products', ['sku' => 'AMB-220', 'stock' => 17]);
+    }
+
+    public function test_a_sync_without_stock_rights_says_so(): void
+    {
+        Http::fake(function (Request $request) {
+            if (str_ends_with($request->url(), '/res.users/context_get')) {
+                return Http::response(['lang' => 'en_US']);
+            }
+            if (str_contains($request->url(), 'product.product') && in_array('qty_available', $request['fields'] ?? [], true)) {
+                return Http::response(['message' => 'You are not allowed to access Quants'], 403);
+            }
+
+            return Http::response(str_contains($request->url(), 'product.template')
+                ? [['id' => 5, 'name' => 'Amber candle', 'default_code' => 'AMB-220', 'barcode' => false, 'list_price' => 115.0, 'description_sale' => false]]
+                : [['id' => 50, 'product_tmpl_id' => [5, 'Amber candle'], 'display_name' => 'Amber candle', 'default_code' => 'AMB-220', 'barcode' => false, 'lst_price' => 115.0]]);
+        });
+
+        $store = $this->odooStore('acme.odoo.com');
+        (new SyncProductsJob($store))->handle();
+
+        $this->assertSame('connected', $store->fresh()->status);
+        $log = SyncLog::where('store_id', $store->id)->latest('id')->first();
+        $this->assertSame('success', $log->status);
+        $this->assertStringContainsString('stock on hand', $log->message);
     }
 
     public function test_a_rejected_key_marks_the_store_as_failed_with_a_reason(): void

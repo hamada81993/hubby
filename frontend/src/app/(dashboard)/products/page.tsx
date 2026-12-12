@@ -27,6 +27,20 @@ import { useStores } from '@/components/providers/StoresProvider';
 import ConnectPrompt from '@/components/ui/ConnectPrompt';
 import { useT } from '@/i18n';
 
+const PER_PAGE = 50;
+
+type ProductFilter = 'out_of_stock' | 'low_stock' | 'no_price' | 'no_sku';
+
+type ProductSummary = {
+  total: number;
+  out_of_stock: number;
+  low_stock: number;
+  no_price: number;
+  no_sku: number;
+  low_stock_below: number;
+  stock_value: { value: number; priced_units: number; unpriced_units: number } | null;
+};
+
 export default function ProductsPage() {
   const t = useT();
   const router = useRouter();
@@ -42,18 +56,34 @@ export default function ProductsPage() {
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [isCreatingCategory, setIsCreatingCategory] = useState(false);
+  const [filter, setFilter] = useState<ProductFilter | null>(null);
+  const [page, setPage] = useState(1);
+  const [paging, setPaging] = useState<{ from: number | null; to: number | null; total: number; last_page: number }>({ from: null, to: null, total: 0, last_page: 1 });
+  const [summary, setSummary] = useState<ProductSummary | null>(null);
+
+  const fetchSummary = async () => {
+    try {
+      const res = await api.get('/products/summary');
+      setSummary(res.data);
+    } catch (err) {
+      console.error('Failed to fetch product summary', err);
+    }
+  };
 
   const fetchProducts = async () => {
     setIsLoading(true);
     try {
-      const params: any = { per_page: 50 };
+      const params: any = { per_page: PER_PAGE, page };
       if (search) params.search = search;
-      
+      if (filter) params.filter = filter;
+
       const [productsRes, categoriesRes] = await Promise.all([
         api.get('/products', { params }),
         api.get('/categories')
       ]);
-      setProducts(productsRes.data.data);
+      const { data, from, to, total, last_page } = productsRes.data;
+      setProducts(data);
+      setPaging({ from, to, total, last_page });
       setCategories(categoriesRes.data);
     } catch (err) {
       console.error('Failed to fetch data', err);
@@ -87,6 +117,7 @@ export default function ProductsPage() {
       setProducts(products.filter(p => p.id !== deleteId));
       setSelectedIds(selectedIds.filter(id => id !== deleteId));
       setDeleteId(null);
+      fetchSummary();
     } catch (err) {
       console.error('Delete failed', err);
       toast(t('products.list.toastDeleteFailed'), 'error');
@@ -100,6 +131,7 @@ export default function ProductsPage() {
       await Promise.all(selectedIds.map(id => api.delete(`/products/${id}`)));
       setProducts(products.filter(p => !selectedIds.includes(p.id)));
       setSelectedIds([]);
+      fetchSummary();
       toast(t('products.list.toastBulkDeleted'), 'success');
     } catch (err) {
       console.error('Bulk delete failed', err);
@@ -147,12 +179,25 @@ export default function ProductsPage() {
     }
   };
 
+  // A new search or filter starts again from the first page.
+  useEffect(() => { setPage(1); }, [search, filter]);
+
   useEffect(() => {
     const timer = setTimeout(() => {
       fetchProducts();
-    }, 500);
+    }, 300);
     return () => clearTimeout(timer);
-  }, [search]);
+  }, [search, filter, page]);
+
+  useEffect(() => { fetchSummary(); }, []);
+
+  const cards: { key: ProductFilter | null; label: string; value: number | undefined; hint?: string; tone?: string }[] = [
+    { key: null, label: t('products.list.cardTotal'), value: summary?.total },
+    { key: 'out_of_stock', label: t('products.list.cardOutOfStock'), value: summary?.out_of_stock, tone: 'text-negative' },
+    { key: 'low_stock', label: t('products.list.cardLowStock'), value: summary?.low_stock, hint: summary ? `${t('products.list.cardLowStockHint')} ${summary.low_stock_below}` : undefined, tone: 'text-warning' },
+    { key: 'no_price', label: t('products.list.cardNoPrice'), value: summary?.no_price, tone: 'text-negative' },
+    { key: 'no_sku', label: t('products.list.cardNoSku'), value: summary?.no_sku, tone: 'text-warning' },
+  ];
 
   return (
     <div className="space-y-6">
@@ -180,6 +225,40 @@ export default function ProductsPage() {
             {t('products.list.addGlobalProduct')}
           </Button>
         </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        {cards.map((card) => {
+          const active = filter === card.key;
+          return (
+            <button
+              key={card.key ?? 'all'}
+              type="button"
+              aria-pressed={active}
+              onClick={() => setFilter(card.key === filter ? null : card.key)}
+              className={cn(
+                'rounded-2xl border bg-card p-4 text-start transition-colors hover:border-primary/50',
+                active ? 'border-primary ring-1 ring-primary' : 'border-border'
+              )}
+            >
+              <p className={cn('text-[26px] font-black leading-none tracking-[-0.03em] tabular-nums', card.value ? card.tone : undefined)}>
+                {card.value === undefined ? '—' : card.value.toLocaleString('en-US')}
+              </p>
+              <p className="mt-1.5 text-xs text-muted-foreground">
+                {card.label}{card.hint && <span className="opacity-70"> · {card.hint}</span>}
+              </p>
+            </button>
+          );
+        })}
+        {summary?.stock_value && (
+          <div className="rounded-2xl border border-border bg-card p-4">
+            <p className="truncate text-[22px] font-black leading-none tracking-[-0.03em] tabular-nums"><Money amount={summary.stock_value.value} /></p>
+            <p className="mt-1.5 text-xs text-muted-foreground">{t('products.list.cardStockValue')}</p>
+            {summary.stock_value.unpriced_units > 0 && (
+              <p className="mt-1 text-[11px] text-warning">{summary.stock_value.unpriced_units.toLocaleString('en-US')} {t('products.list.cardStockValueMissing')}</p>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="flex flex-col md:flex-row gap-4 items-center justify-between">
@@ -255,10 +334,11 @@ export default function ProductsPage() {
               <thead>
                 <tr className="border-b border-border text-xs font-bold text-muted-foreground">
                   <th className="w-12 ps-5 py-4" />
+                  <th className="px-3 py-4 text-start">SKU</th>
                   <th className="px-3 py-4 text-start">{t('nav.products')}</th>
-                  <th className="px-3 py-4 text-start">{t('products.list.connectedStores')}</th>
                   <th className="px-3 py-4 text-end">{t('products.list.price')}</th>
                   <th className="px-3 py-4 text-end">{t('products.list.stock')}</th>
+                  <th className="px-3 py-4 text-start">{t('products.list.connectedStores')}</th>
                   <th className="w-24 pe-5 py-4" />
                 </tr>
               </thead>
@@ -277,6 +357,7 @@ export default function ProductsPage() {
                         {selectedIds.includes(product.id) && <Plus size={12} className="text-primary-foreground rotate-45" />}
                       </div>
                     </td>
+                    <td className="px-3 py-3 font-mono text-xs text-muted-foreground whitespace-nowrap">{product.sku || '—'}</td>
                     <td className="px-3 py-3">
                       <div className="flex items-center gap-3 min-w-0">
                         <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-muted text-xs font-bold text-muted-foreground">
@@ -284,18 +365,7 @@ export default function ProductsPage() {
                             ? <img src={product.image_url} alt="" className="h-full w-full object-cover" />
                             : <ImageIcon size={18} />}
                         </span>
-                        <span className="flex min-w-0 flex-col">
-                          <span className="truncate font-bold">{product.name}</span>
-                          <span className="truncate font-mono text-xs text-muted-foreground">{product.sku}</span>
-                        </span>
-                      </div>
-                    </td>
-                    <td className="px-3 py-3">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {product.stores?.map((store: any, i: number) => (
-                          <span key={i} title={store.name}><PlatformLogo platform={store.platform} size={18} /></span>
-                        ))}
-                        {!product.stores?.length && <span className="text-xs text-muted-foreground">—</span>}
+                        <span className="line-clamp-2 min-w-0 font-bold">{product.name}</span>
                       </div>
                     </td>
                     <td className="px-3 py-3 text-end font-bold tabular-nums"><Money amount={product.price} /></td>
@@ -305,6 +375,14 @@ export default function ProductsPage() {
                       ) : (
                         <span className={cn("font-bold tabular-nums", product.stock <= 15 ? "text-warning" : "text-foreground")}>{product.stock}</span>
                       )}
+                    </td>
+                    <td className="px-3 py-3">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {product.stores?.map((store: any, i: number) => (
+                          <span key={i} title={store.name}><PlatformLogo platform={store.platform} size={18} /></span>
+                        ))}
+                        {!product.stores?.length && <span className="text-xs text-muted-foreground">—</span>}
+                      </div>
                     </td>
                     <td className="pe-5 py-3">
                       <div className="flex items-center justify-end gap-1">
@@ -328,7 +406,13 @@ export default function ProductsPage() {
                 ))}
               </tbody>
             </table>
-            {!products.length && (
+            {!products.length && (filter || search) && (
+              <div className="flex flex-col items-center gap-3 py-16 text-sm text-muted-foreground">
+                <span>{t('products.list.noMatches')}</span>
+                {filter && <Button size="xs" variant="outline" onClick={() => setFilter(null)}>{t('products.list.clearFilter')}</Button>}
+              </div>
+            )}
+            {!products.length && !filter && !search && (
               <button
                 onClick={() => router.push('/products/new')}
                 className="flex w-full flex-col items-center gap-3 py-16 text-muted-foreground transition-colors hover:text-primary"
@@ -336,6 +420,20 @@ export default function ProductsPage() {
                 <Plus size={24} />
                 <span className="text-sm font-medium">{t('products.list.addNewProduct')}</span>
               </button>
+            )}
+            {paging.total > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-3 text-xs text-muted-foreground">
+                <span className="tabular-nums">
+                  {t('products.list.showing')} {paging.from?.toLocaleString('en-US')}–{paging.to?.toLocaleString('en-US')} {t('products.list.of')} {paging.total.toLocaleString('en-US')}
+                </span>
+                {paging.last_page > 1 && (
+                  <div className="flex items-center gap-2">
+                    <Button size="xs" variant="outline" disabled={page <= 1} onClick={() => setPage(page - 1)}>{t('products.list.previous')}</Button>
+                    <span className="tabular-nums">{page} / {paging.last_page}</span>
+                    <Button size="xs" variant="outline" disabled={page >= paging.last_page} onClick={() => setPage(page + 1)}>{t('products.list.next')}</Button>
+                  </div>
+                )}
+              </div>
             )}
           </div>
         )}

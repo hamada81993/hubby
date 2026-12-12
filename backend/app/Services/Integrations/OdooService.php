@@ -65,6 +65,7 @@ class OdooService extends BaseIntegrationService
      */
     public function fetchProducts(Store $store): array
     {
+        $this->refused = [];
         $templates = $this->readAll(
             $store,
             'product.template',
@@ -290,7 +291,7 @@ class OdooService extends BaseIntegrationService
                 if ($optional === []) {
                     throw $e;
                 }
-                array_pop($optional);
+                $this->refused[] = array_pop($optional);
 
                 continue;
             }
@@ -461,6 +462,24 @@ class OdooService extends BaseIntegrationService
     }
 
     /** Odoo returns `false` for an empty text field. */
+    /** Optional fields the last product fetch had to go without, such as qty_available or standard_price. */
+    protected array $refused = [];
+
+    /**
+     * What the last product read could not see, in words for the merchant, so a sync that
+     * succeeds without stock or cost says so instead of leaving everything at zero.
+     */
+    public function syncNotes(): ?string
+    {
+        $words = [
+            'qty_available' => 'stock on hand (the Odoo user needs access to Inventory)',
+            'standard_price' => 'cost prices (the Odoo user needs access to product costs)',
+        ];
+        $missing = array_values(array_intersect_key($words, array_flip(array_unique($this->refused))));
+
+        return $missing === [] ? null : 'Odoo did not share '.implode(' or ', $missing).'.';
+    }
+
     private function text(mixed $value): ?string
     {
         return is_string($value) && trim($value) !== '' ? trim($value) : null;

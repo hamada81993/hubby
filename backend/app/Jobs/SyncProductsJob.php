@@ -77,8 +77,11 @@ class SyncProductsJob implements ShouldQueue
             if ($skipped !== [] && count($skipped) >= $total) {
                 throw new \RuntimeException('No product could be saved. First problem: '.$skipped[0]);
             }
-            $log->update(['status' => 'success', 'message' => $skipped === [] ? null
-                : count($skipped).' product(s) skipped. First: '.$skipped[0]]);
+            $notes = array_filter([
+                $service instanceof OdooService ? $service->syncNotes() : null,
+                $skipped === [] ? null : count($skipped).' product(s) skipped. First: '.$skipped[0],
+            ]);
+            $log->update(['status' => 'success', 'message' => $notes === [] ? null : implode(' ', $notes)]);
             $this->store->update(['status' => 'connected', 'last_synced_at' => now()]);
         } catch (\Throwable $e) {
             Log::error("SyncProductsJob failed for store {$this->store->id}: ".$e->getMessage());

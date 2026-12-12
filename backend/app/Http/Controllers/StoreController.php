@@ -29,6 +29,8 @@ class StoreController extends Controller
             $last = SyncLog::where('store_id', $store->id)->whereIn('status', ['success', 'failed'])
                 ->whereIn('type', ['products', 'orders', 'inventory'])->latest('id')->first(['status', 'message']);
             $store->setAttribute('last_error', $last?->status === 'failed' ? SyncErrorText::clean($last->message, $store->integration) : null);
+            // A sync that worked but could not see everything (Odoo without stock rights, skipped products).
+            $store->setAttribute('last_note', $last?->status === 'success' && $last->message ? SyncErrorText::clean($last->message, $store->integration) : null);
         });
 
         return response()->json($stores);

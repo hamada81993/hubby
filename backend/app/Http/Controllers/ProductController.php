@@ -2,31 +2,139 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
-use App\Models\Product;
+use App\Http\Middleware\EnsureCostAccess;
 use App\Jobs\SyncProductsJob;
+use App\Models\Organization;
+use App\Models\PlatformProduct;
+use App\Models\Product;
+use App\Models\ProductCost;
+use App\Models\ProductVariant;
+use App\Models\Store;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Request;
 
 class ProductController extends Controller
 {
+    /** Below this many units a product counts as running low, as the table colours it. */
+    public const LOW_STOCK = 15;
+
+    /** SKUs Hubby makes up when a platform sends none (see SyncProductsJob::mapProductData). */
+    private const MADE_UP_SKU = ['ODOO-%', 'SHP-%', 'SAL-%', 'TRD-%'];
+
     public function index(Request $request)
     {
+        $request->validate([
+            'filter' => 'nullable|in:out_of_stock,low_stock,no_price,no_sku',
+            'per_page' => 'nullable|integer|min:1|max:200',
+        ]);
         $organizationId = $request->header('X-Organization-Id');
-        
+
         $query = Product::where('organization_id', $organizationId);
 
-        if ($request->has('search')) {
+        if ($request->filled('search')) {
             $search = $request->search;
-            $query->where(function($q) use ($search) {
+            $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%$search%")
-                  ->orWhere('sku', 'like', "%$search%");
+                    ->orWhere('sku', 'like', "%$search%");
             });
+        }
+        if ($request->filled('filter')) {
+            $this->applyFilter($query, $request->filter);
         }
 
         $products = $query->with(['variants'])
+            ->orderBy('id')
             ->paginate($request->get('per_page', 20));
         Product::loadStores($products);
 
         return response()->json($products);
+    }
+
+    /**
+     * Counts for the cards above the products table, each matching one table filter, and what
+     * the stock is worth at cost for those allowed to see costs.
+     */
+    public function summary(Request $request)
+    {
+        $organizationId = $request->header('X-Organization-Id');
+        $count = function (?string $filter) use ($organizationId) {
+            $query = Product::where('organization_id', $organizationId);
+            if ($filter) {
+                $this->applyFilter($query, $filter);
+            }
+
+            return $query->count();
+        };
+
+        $organization = Organization::find($organizationId);
+        $seesCost = $organization && EnsureCostAccess::allows($organization, $request->user());
+
+        return response()->json([
+            'total' => $count(null),
+            'out_of_stock' => $count('out_of_stock'),
+            'low_stock' => $count('low_stock'),
+            'no_price' => $count('no_price'),
+            'no_sku' => $count('no_sku'),
+            'low_stock_below' => self::LOW_STOCK,
+            'stock_value' => $seesCost ? $this->stockValue((int) $organizationId) : null,
+        ]);
+    }
+
+    private function applyFilter(Builder $query, string $filter): void
+    {
+        match ($filter) {
+            'out_of_stock' => $query->where('stock', '<=', 0),
+            'low_stock' => $query->whereBetween('stock', [1, self::LOW_STOCK]),
+            'no_price' => $query->where(fn ($q) => $q->whereNull('price')->orWhere('price', '<=', 0)),
+            'no_sku' => $query->where(function ($q) {
+                $q->whereNull('sku')->orWhere('sku', '');
+                foreach (self::MADE_UP_SKU as $pattern) {
+                    $q->orWhere('sku', 'like', $pattern);
+                }
+            }),
+        };
+    }
+
+    /**
+     * Units in stock times each SKU's current cost, in the base currency. Variants carry the
+     * stock of synced products; a product without variants counts as one. SKUs with no cost are
+     * left out and counted, so the card can say how much of the stock the figure covers.
+     *
+     * @return array{value: float, priced_units: int, unpriced_units: int}
+     */
+    private function stockValue(int $organizationId): array
+    {
+        $today = now()->toDateString();
+        $costs = ProductCost::where('organization_id', $organizationId)
+            ->whereNull('store_id')
+            ->whereDate('valid_from', '<=', $today)
+            ->where(fn ($q) => $q->whereNull('valid_to')->orWhereDate('valid_to', '>', $today))
+            ->orderBy('valid_from')->orderBy('id')
+            ->get(['sku', 'landed_unit_cost_base'])
+            // Later rows overwrite earlier ones: the newest cost in force wins, as in CostResolver.
+            ->mapWithKeys(fn ($c) => [$c->sku => (float) $c->landed_unit_cost_base]);
+
+        $lines = ProductVariant::query()
+            ->whereHas('product', fn ($q) => $q->where('organization_id', $organizationId))
+            ->where('stock', '>', 0)
+            ->get(['sku', 'stock'])
+            ->concat(Product::where('organization_id', $organizationId)->doesntHave('variants')
+                ->where('stock', '>', 0)->get(['sku', 'stock']));
+
+        $value = 0.0;
+        $priced = 0;
+        $unpriced = 0;
+        foreach ($lines as $line) {
+            $cost = $costs[$line->sku] ?? 0.0;
+            if ($cost > 0) {
+                $value += $cost * $line->stock;
+                $priced += $line->stock;
+            } else {
+                $unpriced += $line->stock;
+            }
+        }
+
+        return ['value' => round($value, 2), 'priced_units' => $priced, 'unpriced_units' => $unpriced];
     }
 
     public function show(Request $request, $id)
@@ -56,9 +164,9 @@ class ProductController extends Controller
         $organizationId = $request->header('X-Organization-Id');
         $product = Product::where('organization_id', $organizationId)->findOrFail($id);
 
-        return \DB::transaction(function() use ($request, $product) {
+        return \DB::transaction(function () use ($request, $product) {
             $product->update($request->only([
-                'name', 'price', 'sku', 'description', 'stock', 'image_url', 'category_id'
+                'name', 'price', 'sku', 'description', 'stock', 'image_url', 'category_id',
             ]));
 
             if ($request->has('variants')) {
@@ -83,20 +191,20 @@ class ProductController extends Controller
                 $storeIds = $request->store_ids;
                 foreach ($product->variants()->get() as $variant) {
                     foreach ($storeIds as $storeId) {
-                        \App\Models\PlatformProduct::firstOrCreate(
+                        PlatformProduct::firstOrCreate(
                             ['store_id' => $storeId, 'product_variant_id' => $variant->id],
                             ['external_id' => 'pending']
                         );
                     }
-                    \App\Models\PlatformProduct::where('product_variant_id', $variant->id)
+                    PlatformProduct::where('product_variant_id', $variant->id)
                         ->whereNotIn('store_id', count($storeIds) ? $storeIds : [0])
                         ->delete();
                 }
             }
 
             return response()->json([
-                'message' => 'Product updated successfully', 
-                'product' => $product->load('variants')
+                'message' => 'Product updated successfully',
+                'product' => $product->load('variants'),
             ]);
         });
     }
@@ -117,8 +225,8 @@ class ProductController extends Controller
         ]);
 
         $organizationId = $request->header('X-Organization-Id');
-        
-        return \DB::transaction(function() use ($request, $organizationId) {
+
+        return \DB::transaction(function () use ($request, $organizationId) {
             $product = Product::create([
                 'organization_id' => $organizationId,
                 'name' => $request->name,
@@ -133,15 +241,15 @@ class ProductController extends Controller
             if ($request->has('variants')) {
                 foreach ($request->variants as $variantData) {
                     $variant = $product->variants()->create($variantData);
-                    
+
                     // Link to selected stores
                     if ($request->has('store_ids')) {
                         foreach ($request->store_ids as $storeId) {
-                            \App\Models\PlatformProduct::create([
+                            PlatformProduct::create([
                                 'product_variant_id' => $variant->id,
                                 'store_id' => $storeId,
                                 'external_id' => 'pending', // Will be updated on actual sync
-                                'sync_enabled' => true
+                                'sync_enabled' => true,
                             ]);
                         }
                     }
@@ -167,18 +275,18 @@ class ProductController extends Controller
 
         $organizationId = $request->header('X-Organization-Id');
 
-        $stores = \App\Models\Store::where('organization_id', $organizationId)->get();
+        $stores = Store::where('organization_id', $organizationId)->get();
 
         foreach ($stores as $store) {
             SyncProductsJob::dispatch($store);
         }
 
         $scope = $request->filled('product_ids')
-            ? count($request->product_ids) . ' selected product(s)'
+            ? count($request->product_ids).' selected product(s)'
             : 'all products';
 
         return response()->json([
-            'message' => "Sync triggered for {$scope} across " . $stores->count() . ' store(s)',
+            'message' => "Sync triggered for {$scope} across ".$stores->count().' store(s)',
         ]);
     }
 
@@ -197,7 +305,7 @@ class ProductController extends Controller
             $path = $request->file('image')->store('products', 'public');
 
             return response()->json([
-                'url' => rtrim(config('app.url'), '/') . '/storage/' . $path,
+                'url' => rtrim(config('app.url'), '/').'/storage/'.$path,
                 'path' => $path,
             ]);
         } catch (\Throwable $e) {
@@ -211,14 +319,14 @@ class ProductController extends Controller
 
     public function togglePlatformSync(Request $request, $id)
     {
-        $platformProduct = \App\Models\PlatformProduct::findOrFail($id);
+        $platformProduct = PlatformProduct::findOrFail($id);
         $platformProduct->update([
-            'sync_enabled' => !$platformProduct->sync_enabled
+            'sync_enabled' => ! $platformProduct->sync_enabled,
         ]);
 
         return response()->json([
             'message' => 'Sync status updated',
-            'sync_enabled' => $platformProduct->sync_enabled
+            'sync_enabled' => $platformProduct->sync_enabled,
         ]);
     }
 }

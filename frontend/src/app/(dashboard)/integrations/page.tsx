@@ -162,6 +162,9 @@ export default function IntegrationsPage() {
                             ? l('Reading your products…', 'جارٍ قراءة منتجاتك…')
                             : store.domain}
                       </span>
+                      {!failed && store.status !== 'syncing' && store.last_note && (
+                        <span className="mt-1 block break-words text-xs text-warning">{store.last_note}</span>
+                      )}
                     </span>
                     {store.is_master ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-action px-2.5 py-1 text-[11px] font-bold text-action-foreground">

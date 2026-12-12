@@ -218,7 +218,10 @@ export default function StoresPage() {
                 ))}
               </div>
 
-              <div className="mt-auto flex items-center gap-2 text-xs">
+              {status !== 'error' && store.last_note && (
+                <p className="mt-auto break-words rounded-lg bg-warning/10 px-3 py-2 text-xs leading-snug text-warning">{store.last_note}</p>
+              )}
+              <div className={cn('flex items-center gap-2 text-xs', !(status !== 'error' && store.last_note) && 'mt-auto')}>
                 <span className={cn('h-2 w-2 shrink-0 rounded-full', meta.dot)} />
                 <span className={cn('min-w-0 flex-1', status === 'error' ? 'break-words leading-snug' : 'truncate', reconnectable ? 'text-negative' : 'text-muted-foreground')}>
                   {status === 'error'
