@@ -20,6 +20,13 @@ class StoreController extends Controller
         $organizationId = $request->header('X-Organization-Id');
         $stores = Store::where('organization_id', $organizationId)->with('integration')->get();
 
+        // Why the last sync failed, in the platform's own words, so the card can say what to fix.
+        $stores->each(function (Store $store) {
+            $last = SyncLog::where('store_id', $store->id)->whereIn('status', ['success', 'failed'])
+                ->whereIn('type', ['products', 'orders', 'inventory'])->latest('id')->first(['status', 'message']);
+            $store->setAttribute('last_error', $last?->status === 'failed' ? \App\Support\SyncErrorText::clean($last->message, $store->integration) : null);
+        });
+
         return response()->json($stores);
     }
 

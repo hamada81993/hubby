@@ -1,0 +1,42 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Store;
+use App\Models\SyncLog;
+use App\Models\User;
+use App\Support\SyncErrorText;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class SyncErrorTextTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_secrets_are_cut_out_of_a_failure_reason()
+    {
+        $text = SyncErrorText::clean('cURL error 28 for https://shop.example.com/wp-json/wc/v3/orders?consumer_key=ck_abc&consumer_secret=cs_def; Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123456789ABCDEF');
+
+        $this->assertStringContainsString('https://shop.example.com/wp-json/wc/v3/orders', $text);
+        $this->assertStringNotContainsString('ck_abc', $text);
+        $this->assertStringNotContainsString('cs_def', $text);
+        $this->assertStringNotContainsString('abcdefghijklmnopqrstuvwxyz0123456789', $text);
+        $this->assertSame('Could not find the Odoo server erp.example.com.', SyncErrorText::clean('Could not find the Odoo server erp.example.com.'));
+    }
+
+    public function test_the_store_list_and_jobs_say_why_the_last_sync_failed()
+    {
+        $user = User::factory()->create();
+        $org = $this->makeOrganization($user);
+        $user->organizations()->attach($org->id, ['role' => 'owner']);
+        $headers = ['Authorization' => 'Bearer '.$user->createToken('t')->plainTextToken, 'X-Organization-Id' => $org->id];
+        $store = Store::create(['organization_id' => $org->id, 'name' => 'Odoo', 'platform' => 'odoo', 'status' => 'error']);
+        SyncLog::create(['store_id' => $store->id, 'type' => 'products', 'status' => 'failed', 'message' => 'This Odoo version needs the login email as well as the API key.']);
+
+        $this->withHeaders($headers)->getJson('/api/stores')->assertOk()
+            ->assertJsonPath('0.last_error', 'This Odoo version needs the login email as well as the API key.');
+
+        SyncLog::create(['store_id' => $store->id, 'type' => 'products', 'status' => 'success', 'message' => 'ignored']);
+        $this->withHeaders($headers)->getJson('/api/stores')->assertJsonPath('0.last_error', null);
+    }
+}

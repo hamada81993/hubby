@@ -155,9 +155,9 @@ export default function IntegrationsPage() {
                     <span className={cn('h-2 w-2 shrink-0 rounded-full', failed ? 'bg-destructive' : store.status === 'syncing' ? 'bg-warning' : 'bg-secondary')} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-bold">{store.name}</span>
-                      <span className={cn('block truncate text-xs', failed ? 'text-negative' : 'text-muted-foreground')}>
+                      <span className={cn('block text-xs', failed ? 'break-words text-negative' : 'truncate text-muted-foreground')}>
                         {failed
-                          ? l('Could not read from Odoo. Check the address, the key and the login, then connect again.', 'تعذرت القراءة من أودو. راجع العنوان والمفتاح والبريد ثم أعد الربط.')
+                          ? (store.last_error || l('Could not read from Odoo. Check the address, the key and the login, then connect again.', 'تعذرت القراءة من أودو. راجع العنوان والمفتاح والبريد ثم أعد الربط.'))
                           : store.status === 'syncing'
                             ? l('Reading your products…', 'جارٍ قراءة منتجاتك…')
                             : store.domain}

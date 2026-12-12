@@ -220,9 +220,9 @@ export default function StoresPage() {
 
               <div className="mt-auto flex items-center gap-2 text-xs">
                 <span className={cn('h-2 w-2 shrink-0 rounded-full', meta.dot)} />
-                <span className={cn('min-w-0 flex-1 truncate', reconnectable ? 'text-negative' : 'text-muted-foreground')}>
+                <span className={cn('min-w-0 flex-1', status === 'error' ? 'break-words leading-snug' : 'truncate', reconnectable ? 'text-negative' : 'text-muted-foreground')}>
                   {status === 'error'
-                    ? t('stores.card.syncError')
+                    ? (store.last_error || t('stores.card.syncError'))
                     : `${t('stores.card.lastSynced')} ${timeAgo(t, store.last_synced_at)}`}
                 </span>
                 {reconnectable ? (
