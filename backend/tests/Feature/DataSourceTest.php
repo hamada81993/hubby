@@ -166,4 +166,17 @@ class DataSourceTest extends TestCase
         $this->assertFalse($store->fresh()->stock_out);
         Queue::assertNotPushed(PushPricesJob::class);
     }
+
+    public function test_only_owners_and_admins_choose_the_data_source_store()
+    {
+        $owner = User::factory()->create();
+        $org = $this->makeOrganization($owner);
+        $staff = User::factory()->create();
+        $staff->organizations()->attach($org->id, ['role' => 'staff']);
+        $store = Store::create(['organization_id' => $org->id, 'name' => 'Odoo', 'platform' => 'odoo', 'status' => 'connected']);
+
+        $this->withHeaders(['Authorization' => 'Bearer '.$staff->createToken('t')->plainTextToken, 'X-Organization-Id' => $org->id])
+            ->postJson("/api/stores/{$store->id}/set-master")->assertForbidden();
+        $this->assertFalse((bool) $store->fresh()->is_master);
+    }
 }

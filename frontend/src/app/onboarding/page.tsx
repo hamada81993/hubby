@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
-import { Building2, PenLine, Store, ArrowRight } from 'lucide-react';
+import { Building2, PenLine, Store, ArrowRight, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import api from '@/lib/api';
 import { Logo } from '@/components/ui/Logo';
@@ -40,7 +40,7 @@ function Onboarding() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  const choices: { id: Source; icon: React.ElementType; title: string; body: string }[] = [
+  const choices: { id: Source; icon: LucideIcon; title: string; body: string }[] = [
     {
       id: 'erp',
       icon: Building2,

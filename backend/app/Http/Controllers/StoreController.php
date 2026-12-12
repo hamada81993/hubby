@@ -105,6 +105,8 @@ class StoreController extends Controller
 
     public function setMaster(Request $request, $id)
     {
+        // The data source decides whose stock every channel follows: owners and admins only.
+        $this->authorizeManager($request);
         $organizationId = $request->header('X-Organization-Id');
         $store = Store::where('organization_id', $organizationId)->findOrFail($id);
         app(DataSource::class)->makeMaster($store);
