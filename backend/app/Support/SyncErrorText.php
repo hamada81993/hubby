@@ -25,21 +25,39 @@ class SyncErrorText
             $secrets[] = $value;
             $decoded = json_decode($value, true);
             if (is_array($decoded)) {
-                array_push($secrets, ...array_filter(array_map(fn ($v) => is_string($v) ? $v : null, $decoded)));
+                array_push($secrets, ...array_values(array_filter(array_map(fn ($v) => is_string($v) ? $v : null, $decoded))));
             }
         }
+        // A network failure says which address answered or did not, which tells someone typing
+        // addresses what is reachable from this server. Only the fact is shown.
+        if (preg_match('/cURL error|Could not resolve|Failed to connect|Connection (refused|timed out|reset)|Operation timed out|SSL/i', $message)) {
+            return 'Hubby could not reach the store\'s server. Check the address and that it is online.';
+        }
+
         $text = $message;
+        $forms = [];
         foreach (array_unique($secrets) as $secret) {
             // Short values (an Odoo login email, a country code) are not secrets worth hiding.
-            if (mb_strlen($secret) >= 8 && ! filter_var($secret, FILTER_VALIDATE_EMAIL)) {
-                $text = str_replace($secret, '[hidden]', $text);
+            if (mb_strlen($secret) < 8 || filter_var($secret, FILTER_VALIDATE_EMAIL)) {
+                continue;
+            }
+            // The secret as it may come back: as is, JSON-escaped, URL-encoded, and line by line (a PEM key).
+            array_push($forms, $secret, trim(json_encode($secret), '"'), rawurlencode($secret), urlencode($secret));
+            foreach (preg_split('/\R/', $secret) as $line) {
+                if (mb_strlen(trim($line)) >= 8) {
+                    $forms[] = trim($line);
+                }
             }
         }
+        usort($forms, fn ($a, $b) => mb_strlen($b) <=> mb_strlen($a));
+        $text = str_replace(array_unique($forms), '[hidden]', $text);
 
         $text = preg_replace('#(https?://[^\s?"\'<>]+)\?[^\s"\'<>]*#i', '$1', $text);
         $text = preg_replace('/\b(Bearer|Basic|token|key|secret|password|authorization)\b(["\'\s:=]+)[^\s"\',;]+/i', '$1$2[hidden]', $text);
         // Anything else that looks like a key: a long run of letters, digits and token punctuation.
         $text = preg_replace('/[A-Za-z0-9_\-+=|]{32,}/', '[hidden]', $text);
+        // Base64 runs (keys, signed tokens) can hold '/': a long run with letters and digits mixed.
+        $text = preg_replace('#(?=[A-Za-z0-9+/=_\-]*\d)(?=[A-Za-z0-9+/=_\-]*[A-Za-z])[A-Za-z0-9+/=_\-]{40,}#', '[hidden]', $text);
 
         return mb_substr(trim(preg_replace('/\s+/', ' ', $text)), 0, 300);
     }
