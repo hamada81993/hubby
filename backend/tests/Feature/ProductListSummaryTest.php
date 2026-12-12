@@ -77,6 +77,21 @@ class ProductListSummaryTest extends TestCase
             ->assertJsonPath('data.0.sku', 'P101');
     }
 
+    public function test_the_table_sorts_by_a_column_either_way(): void
+    {
+        [$org, $headers] = $this->member();
+        $this->product($org, 'B', 50, 1);
+        $this->product($org, 'A', 200, 9);
+        $this->product($org, 'C', 10, 4);
+
+        $skus = fn (string $query) => collect($this->withHeaders($headers)->getJson('/api/products?'.$query)->assertOk()->json('data'))->pluck('sku')->all();
+        $this->assertSame(['A', 'B', 'C'], $skus('sort=price&direction=desc'));
+        $this->assertSame(['C', 'B', 'A'], $skus('sort=price&direction=asc'));
+        $this->assertSame(['A', 'C', 'B'], $skus('sort=stock&direction=desc'));
+        $this->assertSame(['A', 'B', 'C'], $skus('sort=sku'));
+        $this->withHeaders($headers)->getJson('/api/products?sort=id;drop')->assertStatus(422);
+    }
+
     public function test_stock_value_is_hidden_from_those_who_may_not_see_costs(): void
     {
         [$org, $headers] = $this->member('viewer');

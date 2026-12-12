@@ -15,7 +15,10 @@ import {
   Box,
   RefreshCw,
   Edit2,
-  Trash2
+  Trash2,
+  ArrowUp,
+  ArrowDown,
+  ArrowUpDown
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Money } from '@/components/ui/Money';
@@ -30,6 +33,8 @@ import { useT } from '@/i18n';
 const PER_PAGE = 50;
 
 type ProductFilter = 'out_of_stock' | 'low_stock' | 'no_price' | 'no_sku';
+
+type SortKey = 'sku' | 'name' | 'price' | 'stock';
 
 type ProductSummary = {
   total: number;
@@ -60,6 +65,28 @@ export default function ProductsPage() {
   const [page, setPage] = useState(1);
   const [paging, setPaging] = useState<{ from: number | null; to: number | null; total: number; last_page: number }>({ from: null, to: null, total: 0, last_page: 1 });
   const [summary, setSummary] = useState<ProductSummary | null>(null);
+  const [sort, setSort] = useState<{ key: SortKey; direction: 'asc' | 'desc' } | null>(null);
+
+  // First click sorts high to low (A to Z for text), the second flips it, the third clears.
+  const toggleSort = (key: SortKey) => {
+    const first = key === 'price' || key === 'stock' ? 'desc' : 'asc';
+    if (sort?.key !== key) setSort({ key, direction: first });
+    else if (sort.direction === first) setSort({ key, direction: first === 'desc' ? 'asc' : 'desc' });
+    else setSort(null);
+  };
+
+  const sortHeader = (key: SortKey, label: string, align: 'start' | 'end') => (
+    <th className="px-3 py-4" aria-sort={sort?.key === key ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
+      <button
+        type="button"
+        onClick={() => toggleSort(key)}
+        className={cn('flex w-full items-center gap-1 whitespace-nowrap transition-colors hover:text-foreground', align === 'end' ? 'justify-end' : 'justify-start', sort?.key === key && 'text-foreground')}
+      >
+        {label}
+        {sort?.key !== key ? <ArrowUpDown size={12} className="opacity-40" /> : sort.direction === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />}
+      </button>
+    </th>
+  );
 
   const fetchSummary = async () => {
     try {
@@ -76,6 +103,7 @@ export default function ProductsPage() {
       const params: any = { per_page: PER_PAGE, page };
       if (search) params.search = search;
       if (filter) params.filter = filter;
+      if (sort) { params.sort = sort.key; params.direction = sort.direction; }
 
       const [productsRes, categoriesRes] = await Promise.all([
         api.get('/products', { params }),
@@ -180,14 +208,14 @@ export default function ProductsPage() {
   };
 
   // A new search or filter starts again from the first page.
-  useEffect(() => { setPage(1); }, [search, filter]);
+  useEffect(() => { setPage(1); }, [search, filter, sort]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
       fetchProducts();
     }, 300);
     return () => clearTimeout(timer);
-  }, [search, filter, page]);
+  }, [search, filter, page, sort]);
 
   useEffect(() => { fetchSummary(); }, []);
 
@@ -334,11 +362,11 @@ export default function ProductsPage() {
               <thead>
                 <tr className="border-b border-border text-xs font-bold text-muted-foreground">
                   <th className="w-12 ps-5 py-4" />
-                  <th className="px-3 py-4 text-start">SKU</th>
-                  <th className="px-3 py-4 text-start">{t('nav.products')}</th>
-                  <th className="px-3 py-4 text-end">{t('products.list.price')}</th>
-                  <th className="px-3 py-4 text-end">{t('products.list.stock')}</th>
-                  <th className="px-3 py-4 text-start">{t('products.list.connectedStores')}</th>
+                  {sortHeader('sku', 'SKU', 'start')}
+                  {sortHeader('name', t('nav.products'), 'start')}
+                  {sortHeader('price', t('products.list.price'), 'end')}
+                  {sortHeader('stock', t('products.list.stock'), 'end')}
+                  <th className="px-3 py-4"><span className="block whitespace-nowrap text-start">{t('products.list.connectedStores')}</span></th>
                   <th className="w-24 pe-5 py-4" />
                 </tr>
               </thead>
@@ -368,13 +396,15 @@ export default function ProductsPage() {
                         <span className="line-clamp-2 min-w-0 font-bold">{product.name}</span>
                       </div>
                     </td>
-                    <td className="px-3 py-3 text-end font-bold tabular-nums"><Money amount={product.price} /></td>
-                    <td className="px-3 py-3 text-end">
-                      {product.stock === 0 ? (
-                        <span className="rounded-full bg-negative/15 px-2.5 py-1 text-xs font-bold text-negative">{t('products.list.outOfStock')}</span>
-                      ) : (
-                        <span className={cn("font-bold tabular-nums", product.stock <= 15 ? "text-warning" : "text-foreground")}>{product.stock}</span>
-                      )}
+                    <td className="px-3 py-3 font-bold tabular-nums"><span className="flex justify-end whitespace-nowrap"><Money amount={product.price} /></span></td>
+                    <td className="px-3 py-3">
+                      <span className="flex justify-end">
+                        {product.stock <= 0 ? (
+                          <span className="whitespace-nowrap rounded-full bg-negative/15 px-2.5 py-1 text-xs font-bold text-negative">{t('products.list.outOfStock')}</span>
+                        ) : (
+                          <span className={cn("font-bold tabular-nums", product.stock <= 15 ? "text-warning" : "text-foreground")}>{product.stock}</span>
+                        )}
+                      </span>
                     </td>
                     <td className="px-3 py-3">
                       <div className="flex flex-wrap items-center gap-1.5">

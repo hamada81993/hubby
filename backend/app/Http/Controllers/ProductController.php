@@ -26,6 +26,8 @@ class ProductController extends Controller
         $request->validate([
             'filter' => 'nullable|in:out_of_stock,low_stock,no_price,no_sku',
             'per_page' => 'nullable|integer|min:1|max:200',
+            'sort' => 'nullable|in:sku,name,price,stock',
+            'direction' => 'nullable|in:asc,desc',
         ]);
         $organizationId = $request->header('X-Organization-Id');
 
@@ -42,6 +44,9 @@ class ProductController extends Controller
             $this->applyFilter($query, $request->filter);
         }
 
+        if ($request->filled('sort')) {
+            $query->orderBy($request->sort, $request->get('direction', 'asc'));
+        }
         $products = $query->with(['variants'])
             ->orderBy('id')
             ->paginate($request->get('per_page', 20));
