@@ -18,8 +18,11 @@ import {
   Trash2,
   ArrowUp,
   ArrowDown,
-  ArrowUpDown
+  ArrowUpDown,
+  Send,
+  Ban
 } from 'lucide-react';
+import ChannelPushModal from '@/components/products/ChannelPushModal';
 import { cn } from '@/lib/utils';
 import { Money } from '@/components/ui/Money';
 import api from '@/lib/api';
@@ -51,7 +54,9 @@ export default function ProductsPage() {
   const t = useT();
   const router = useRouter();
   const { toast } = useToast();
-  const { hasConnectedStore } = useStores();
+  const { hasConnectedStore, stores } = useStores();
+  const channels = stores.filter((s: any) => !s.is_master && s.platform !== 'odoo');
+  const [pushAction, setPushAction] = useState<'add' | 'remove' | null>(null);
   const [products, setProducts] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -319,6 +324,22 @@ export default function ProductsPage() {
                 >
                   <RefreshCw size={12} /> {t('products.list.syncSelected')}
                 </button>
+                {channels.length > 0 && (
+                  <>
+                    <button
+                      onClick={() => setPushAction('add')}
+                      className="w-full px-4 py-3 text-xs text-start hover:bg-accent flex items-center gap-2"
+                    >
+                      <Send size={12} /> {t('products.list.sendToChannel')}
+                    </button>
+                    <button
+                      onClick={() => setPushAction('remove')}
+                      className="w-full px-4 py-3 text-xs text-start hover:bg-accent flex items-center gap-2"
+                    >
+                      <Ban size={12} /> {t('products.list.stopSendingToChannel')}
+                    </button>
+                  </>
+                )}
                 <button 
                   onClick={handleBulkDelete}
                   className="w-full px-4 py-3 text-xs text-start hover:bg-destructive/10 text-destructive flex items-center gap-2"
@@ -512,6 +533,15 @@ export default function ProductsPage() {
           </div>
         </div>
       </Modal>
+
+      {pushAction && (
+        <ChannelPushModal
+          action={pushAction}
+          productIds={selectedIds}
+          channels={channels}
+          onClose={() => setPushAction(null)}
+        />
+      )}
 
       <Modal 
         isOpen={!!deleteId} 

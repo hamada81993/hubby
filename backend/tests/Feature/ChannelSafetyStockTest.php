@@ -22,8 +22,8 @@ class ChannelSafetyStockTest extends TestCase
         $product = Product::create(['organization_id' => $org->id, 'name' => 'Bag', 'sku' => 'B', 'price' => 10]);
         $variant = $product->variants()->create(['sku' => 'B-S', 'price' => 10, 'stock' => 10]);
         $master = Store::create(['organization_id' => $org->id, 'name' => 'Master', 'platform' => 'shopify', 'status' => 'connected', 'is_master' => true, 'safety_stock' => 5]);
-        $channel = Store::create(['organization_id' => $org->id, 'name' => 'Channel', 'platform' => 'salla', 'status' => 'connected', 'safety_stock' => 5]);
-        $disabled = Store::create(['organization_id' => $org->id, 'name' => 'Disabled', 'platform' => 'zid', 'status' => 'connected']);
+        $channel = Store::create(['organization_id' => $org->id, 'name' => 'Channel', 'platform' => 'salla', 'status' => 'connected', 'safety_stock' => 5, 'push_scope' => 'all']);
+        $disabled = Store::create(['organization_id' => $org->id, 'name' => 'Disabled', 'platform' => 'zid', 'status' => 'connected', 'push_scope' => 'all']);
         PlatformProduct::create(['store_id' => $disabled->id, 'product_variant_id' => $variant->id, 'external_id' => 'X', 'sync_enabled' => false]);
         $job = new class($variant) extends PushInventoryJob
         {

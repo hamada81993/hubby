@@ -49,7 +49,7 @@ class ChannelSetupTest extends TestCase
         $product = Product::create(['organization_id' => $this->org->id, 'name' => 'Oud', 'sku' => 'OUD', 'price' => 10]);
         $this->variant = $product->variants()->create(['sku' => 'OUD-50', 'price' => 10, 'stock' => 100]);
         $store = fn (string $name, string $platform, array $extra = []) => Store::create(
-            ['organization_id' => $this->org->id, 'name' => $name, 'platform' => $platform, 'status' => 'connected'] + $extra
+            ['organization_id' => $this->org->id, 'name' => $name, 'platform' => $platform, 'status' => 'connected', 'push_scope' => 'all'] + $extra
         );
         $this->master = $store('ERP', 'odoo', ['is_master' => true]);
         $this->amazon = $store('Amazon', 'amazon');

@@ -12,6 +12,10 @@ interface Setup {
   channel_warehouse: string | null;
   warehouse_ids: number[];
   price_list_id: number | null;
+  is_master: boolean;
+  push_scope: 'all' | 'selected';
+  push: { variants: number; matched: number; unmatched: number };
+  all_variants: number;
   options: {
     channel_warehouses: { code: string; name: string }[];
     channel_warehouses_error: string | null;
@@ -31,6 +35,7 @@ export default function StoreSetupModal({ store, onClose }: { store: { id: numbe
   const { locale } = useI18n();
   const l = (en: string, ar: string) => (locale === 'ar' ? ar : en);
   const [setup, setSetup] = useState<Setup | null>(null);
+  const [savedScope, setSavedScope] = useState<'all' | 'selected' | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -39,7 +44,7 @@ export default function StoreSetupModal({ store, onClose }: { store: { id: numbe
     setError('');
     if (!store) return;
     api.get(`/stores/${store.id}/setup`)
-      .then((res) => setSetup(res.data))
+      .then((res) => { setSetup(res.data); setSavedScope(res.data.push_scope); })
       .catch(() => setError(l('Could not load this store’s setup.', 'تعذر تحميل إعداد هذا المتجر.')));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [store?.id]);
@@ -48,6 +53,10 @@ export default function StoreSetupModal({ store, onClose }: { store: { id: numbe
 
   const save = async () => {
     if (!setup) return;
+    if (!setup.is_master && setup.push_scope === 'all' && savedScope !== 'all' && !window.confirm(l(
+      `Hubby will send the stock of all ${setup.all_variants} products to ${store.name}. Continue?`,
+      `سيرسل Hubby مخزون كل المنتجات (${setup.all_variants}) إلى ${store.name}. متابعة؟`,
+    ))) return;
     setSaving(true);
     setError('');
     try {
@@ -56,6 +65,7 @@ export default function StoreSetupModal({ store, onClose }: { store: { id: numbe
         channel_warehouse: setup.channel_warehouse,
         warehouse_ids: setup.warehouse_ids,
         price_list_id: setup.price_list_id,
+        ...(setup.is_master ? {} : { push_scope: setup.push_scope }),
       });
       onClose();
     } catch (err: any) {
@@ -126,6 +136,36 @@ export default function StoreSetupModal({ store, onClose }: { store: { id: numbe
               </div>
             )}
           </div>
+
+          {!setup.is_master && (
+            <div>
+              <p className="text-sm font-bold">{l('Products Hubby sends to this store', 'المنتجات التي يرسلها Hubby لهذا المتجر')}</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {l('Stock and prices go only to the products chosen here. Choose them on Products: tick them, then Bulk Actions.', 'المخزون والأسعار تُرسل للمنتجات المختارة فقط. اخترها من صفحة المنتجات: علّمها ثم الإجراءات الجماعية.')}
+              </p>
+              <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {([
+                  ['selected', l('Chosen products only', 'المنتجات المختارة فقط')],
+                  ['all', l('All products', 'كل المنتجات')],
+                ] as const).map(([value, label]) => (
+                  <label key={value} className="flex cursor-pointer items-center gap-3 rounded-xl border border-border p-3 text-sm">
+                    <input type="radio" name="push_scope" className="h-4 w-4 accent-[var(--action)]" checked={setup.push_scope === value} onChange={() => setSetup({ ...setup, push_scope: value })} />
+                    <span className="font-bold">{label}</span>
+                  </label>
+                ))}
+              </div>
+              {setup.push_scope === savedScope && (
+                <p className="mt-2 text-xs text-muted-foreground tabular-nums">
+                  {setup.push.variants === 0
+                    ? l('No products chosen yet: nothing is sent.', 'لم تُختر منتجات بعد: لن يُرسل شيء.')
+                    : l(
+                      `${setup.push.variants} sent · ${setup.push.matched} matched on ${store.name} · ${setup.push.unmatched} not matched (sent under your SKU; link them on Product codes)`,
+                      `${setup.push.variants} يُرسل · ${setup.push.matched} مطابق على ${store.name} · ${setup.push.unmatched} غير مطابق (يُرسل برمز SKU الخاص بك؛ اربطه من رموز المنتجات)`,
+                    )}
+                </p>
+              )}
+            </div>
+          )}
 
           <label className="block">
             <span className="mb-1.5 block text-sm font-bold">{l('Price list', 'قائمة الأسعار')}</span>

@@ -45,6 +45,10 @@ class ChannelSetupController extends Controller
             'channel_warehouse' => $store->channel_warehouse,
             'warehouse_ids' => $store->warehouses()->pluck('warehouses.id'),
             'price_list_id' => $store->price_list_id,
+            'is_master' => (bool) $store->is_master,
+            'push_scope' => $store->push_scope,
+            'push' => $this->pushCounts($store),
+            'all_variants' => ProductVariant::where('organization_id', $store->organization_id)->count(),
             'options' => [
                 'markets' => self::MARKETS,
                 'channel_warehouses' => $channelWarehouses,
@@ -66,24 +70,102 @@ class ChannelSetupController extends Controller
             'warehouse_ids' => 'array',
             'warehouse_ids.*' => ['integer', Rule::exists('warehouses', 'id')->where('organization_id', $org->id)],
             'price_list_id' => ['nullable', Rule::exists('price_lists', 'id')->where('organization_id', $org->id)],
+            'push_scope' => ['nullable', Rule::in([Store::PUSH_ALL, Store::PUSH_SELECTED])],
         ]);
 
         $priceListChanged = array_key_exists('price_list_id', $data) && (int) $data['price_list_id'] !== (int) $store->price_list_id;
         $store->update(collect($data)->only(['market', 'channel_warehouse', 'price_list_id'])->all());
+        if (! empty($data['push_scope'])) {
+            $store->update(['push_scope' => $data['push_scope']]);
+        }
         if (array_key_exists('warehouse_ids', $data)) {
             $store->warehouses()->sync($data['warehouse_ids']);
         }
 
         // The numbers this store is offered may have changed: send them again.
         if (! $store->is_master && $store->status === 'connected') {
-            ProductVariant::where('organization_id', $org->id)
-                ->chunkById(200, fn ($variants) => $variants->each(fn ($variant) => PushInventoryJob::dispatch($variant)));
+            $this->pushStockTo($store, $org->id);
         }
         if ($priceListChanged && $store->price_list_id) {
             PushPricesJob::dispatch($store);
         }
 
         return $this->show($request, $id);
+    }
+
+    /**
+     * Choose products to send to a store, or stop sending them. With preview, nothing changes:
+     * the answer says how many products it would touch and how many the channel already knows
+     * (so the merchant can confirm before stock goes out). Adding sends the chosen products'
+     * stock to this store right away.
+     */
+    public function pushItems(Request $request, int $id)
+    {
+        $org = $this->managedOrganization($request);
+        $store = $this->store($request, $id);
+        $data = $request->validate([
+            'action' => ['required', Rule::in(['add', 'remove'])],
+            'preview' => 'boolean',
+            'product_ids' => 'required|array|min:1|max:1000',
+            'product_ids.*' => ['integer', Rule::exists('products', 'id')->where('organization_id', $org->id)],
+        ]);
+        abort_if($store->is_master, 422, 'The master store is where stock comes from; nothing is sent to it.');
+
+        $variantIds = ProductVariant::whereIn('product_id', $data['product_ids'])->pluck('id');
+        $counts = $this->matchCounts($store, $variantIds->all()) + ['store' => $store->name];
+        if ($request->boolean('preview')) {
+            return response()->json($counts);
+        }
+
+        if ($data['action'] === 'add') {
+            $store->pushVariants()->syncWithoutDetaching($variantIds);
+            if ($store->status === 'connected') {
+                ProductVariant::whereIn('id', $variantIds)->get()
+                    ->each(fn (ProductVariant $variant) => PushInventoryJob::dispatch($variant, null, $store));
+            }
+        } else {
+            $store->pushVariants()->detach($variantIds);
+        }
+
+        return response()->json($counts + ['push' => $this->pushCounts($store->fresh())]);
+    }
+
+    /** How many products this store is sent, and how many of those the channel already knows. */
+    private function pushCounts(Store $store): array
+    {
+        $ids = $store->push_scope === Store::PUSH_SELECTED
+            ? $store->pushVariants()->pluck('product_variants.id')->all()
+            : ProductVariant::where('organization_id', $store->organization_id)->pluck('id')->all();
+
+        return $this->matchCounts($store, $ids);
+    }
+
+    /**
+     * A product is matched when the channel already lists it: the channel's own sync linked it,
+     * or its code was entered on Product codes. Unmatched ones are sent under our own SKU, which
+     * the channel may not recognise.
+     *
+     * @param  array<int, int>  $variantIds
+     * @return array{variants: int, matched: int, unmatched: int}
+     */
+    private function matchCounts(Store $store, array $variantIds): array
+    {
+        $matched = 0;
+        foreach (array_chunk($variantIds, 1000) as $chunk) {
+            $matched += PlatformProduct::where('store_id', $store->id)->whereIn('product_variant_id', $chunk)
+                ->where(fn ($q) => $q->where('external_id', '!=', '')->orWhereNotNull('external_sku'))
+                ->distinct()->count('product_variant_id');
+        }
+
+        return ['variants' => count($variantIds), 'matched' => $matched, 'unmatched' => count($variantIds) - $matched];
+    }
+
+    /** Send this store the stock of every product it may receive, and nothing to the other stores. */
+    private function pushStockTo(Store $store, int $organizationId): void
+    {
+        ProductVariant::where('organization_id', $organizationId)
+            ->when($store->push_scope === Store::PUSH_SELECTED, fn ($q) => $q->whereIn('id', $store->pushVariants()->select('product_variants.id')))
+            ->chunkById(200, fn ($variants) => $variants->each(fn ($variant) => PushInventoryJob::dispatch($variant, null, $store)));
     }
 
     /** Variants with the code each sales channel knows them by. */

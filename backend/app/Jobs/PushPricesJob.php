@@ -39,7 +39,7 @@ class PushPricesJob implements ShouldQueue
             ->with('productVariant')
             ->chunkById(200, function ($items) use ($service, $store, $catalogue) {
                 foreach ($items as $item) {
-                    if (! $item->productVariant) {
+                    if (! $item->productVariant || ! $store->pushes($item->productVariant)) {
                         continue;
                     }
                     try {

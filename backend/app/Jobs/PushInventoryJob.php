@@ -6,8 +6,8 @@ use App\Models\PlatformProduct;
 use App\Models\ProductVariant;
 use App\Models\Store;
 use App\Models\SyncLog;
-use App\Services\Integrations\IntegrationFactory;
 use App\Services\Catalogue\ChannelCatalogue;
+use App\Services\Integrations\IntegrationFactory;
 use App\Services\Inventory\StockAllocator;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -24,13 +24,17 @@ class PushInventoryJob implements ShouldQueue
 
     protected $sourceStore;
 
+    protected $onlyStore;
+
     /**
-     * Create a new job instance.
+     * @param  Store|null  $sourceStore  the store the change came from, which is not sent to
+     * @param  Store|null  $onlyStore  send to this store alone (after its settings or product choice changed)
      */
-    public function __construct(ProductVariant $variant, ?Store $sourceStore = null)
+    public function __construct(ProductVariant $variant, ?Store $sourceStore = null, ?Store $onlyStore = null)
     {
         $this->variant = $variant;
         $this->sourceStore = $sourceStore;
+        $this->onlyStore = $onlyStore;
     }
 
     /**
@@ -45,6 +49,7 @@ class PushInventoryJob implements ShouldQueue
             ->when($this->sourceStore, function ($query) {
                 return $query->where('id', '!=', $this->sourceStore->id);
             })
+            ->when($this->onlyStore, fn ($query) => $query->where('id', $this->onlyStore->id))
             ->get();
 
         // Every connected channel, including the one the change came from: shares are worked out across all of them.
@@ -52,6 +57,10 @@ class PushInventoryJob implements ShouldQueue
         $allocator = app(StockAllocator::class);
 
         foreach ($stores as $store) {
+            // Only products the merchant chose for this channel (when it sends selected products).
+            if (! $store->pushes($this->variant)) {
+                continue;
+            }
             // A disabled mapping must never be bypassed by a stock adjustment or receipt.
             if (PlatformProduct::where('store_id', $store->id)->where('product_variant_id', $this->variant->id)->where('sync_enabled', false)->exists()) {
                 continue;

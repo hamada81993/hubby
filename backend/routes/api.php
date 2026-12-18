@@ -93,6 +93,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('/platform-products/{id}/allocation', [\App\Http\Controllers\StockAllocationController::class, 'setQuantity']);
         Route::get('/stores/{id}/setup', [\App\Http\Controllers\ChannelSetupController::class, 'show']);
         Route::put('/stores/{id}/setup', [\App\Http\Controllers\ChannelSetupController::class, 'update']);
+        Route::post('/stores/{id}/push-items', [\App\Http\Controllers\ChannelSetupController::class, 'pushItems']);
         Route::get('/sku-links', [\App\Http\Controllers\ChannelSetupController::class, 'skuLinks']);
         Route::put('/sku-links', [\App\Http\Controllers\ChannelSetupController::class, 'setSkuLink']);
         Route::post('/sku-links/import', [\App\Http\Controllers\ChannelSetupController::class, 'importSkuLinks']);

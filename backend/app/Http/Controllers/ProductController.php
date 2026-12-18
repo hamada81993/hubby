@@ -330,7 +330,9 @@ class ProductController extends Controller
 
     public function togglePlatformSync(Request $request, $id)
     {
-        $platformProduct = PlatformProduct::findOrFail($id);
+        // Only a listing on one of this organization's own stores.
+        $platformProduct = PlatformProduct::whereHas('store', fn ($q) => $q->where('organization_id', $request->header('X-Organization-Id')))
+            ->findOrFail($id);
         $platformProduct->update([
             'sync_enabled' => ! $platformProduct->sync_enabled,
         ]);
