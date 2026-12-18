@@ -64,9 +64,22 @@ class WriteErpSaleOrderJob implements ShouldQueue
             return;
         }
 
+        // Cancelled on the channel before it reached the ERP: nothing to write.
+        if ($order->erp_status === 'cancelled' || $this->channelCancelled($order)) {
+            return;
+        }
+
         try {
             $lines = $this->lines($order, $erp);
             $reference = $service->writeSaleOrder($erp, $order, ucfirst((string) $order->store->platform), $lines);
+            $order->refresh();
+            if ($order->erp_status === 'cancelled' || $this->channelCancelled($order)) {
+                // The channel cancelled it while this was being written: undo it in the ERP too.
+                $service->cancelSaleOrder($erp, $reference);
+                $order->update(['erp_ref' => $reference, 'erp_status' => 'cancelled', 'erp_error' => null]);
+
+                return;
+            }
             $order->update(['erp_ref' => $reference, 'erp_status' => 'written', 'erp_error' => null]);
             $reservations->confirmed($order);
             SyncLog::create(['store_id' => $erp->id, 'type' => 'erp_sale_order', 'status' => 'success',
@@ -82,6 +95,11 @@ class WriteErpSaleOrderJob implements ShouldQueue
             SyncLog::create(['store_id' => $erp->id, 'type' => 'erp_sale_order', 'status' => 'failed',
                 'message' => "{$order->store->name} order {$order->external_id} was not written: ".$e->getMessage()]);
         }
+    }
+
+    private function channelCancelled(Order $order): bool
+    {
+        return in_array(strtolower((string) $order->status), ['cancelled', 'canceled', 'unsupplied'], true);
     }
 
     protected function service(Store $erp): mixed

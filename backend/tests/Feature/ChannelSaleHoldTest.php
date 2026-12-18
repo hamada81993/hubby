@@ -193,6 +193,23 @@ class ChannelSaleHoldTest extends TestCase
         $this->assertSame('cancelled', $order->fresh()->erp_status);
     }
 
+    public function test_a_sale_cancelled_before_it_reached_the_erp_is_never_written(): void
+    {
+        Queue::fake();
+        $this->pull([$this->trendyolOrder('TY-5', 'Created', 1)]);
+        $order = Order::where('external_id', 'TY-5')->firstOrFail();
+        $this->writeJob($order->id, $this->fakeErp(fail: true));
+
+        $this->pull([$this->trendyolOrder('TY-5', 'Cancelled', 1)]);
+        $this->assertSame('cancelled', $order->fresh()->erp_status);
+
+        // The retry (or a write job already queued) finds nothing to do.
+        $erp = $this->fakeErp();
+        $this->writeJob($order->id, $erp);
+        $this->assertSame([], $erp->written);
+        $this->assertSame(10, $this->offeredToTrendyol());
+    }
+
     public function test_orders_from_before_the_channel_was_connected_are_left_alone(): void
     {
         Queue::fake();

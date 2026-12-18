@@ -436,6 +436,9 @@ class SyncOrdersJob implements ShouldQueue
             $reservations->release($order);
             if ($order->erp_ref) {
                 WriteErpSaleOrderJob::dispatch($order->id, true);
+            } else {
+                // Not in the ERP yet: it never will be (the write job and the retry both check).
+                $order->update(['erp_status' => 'cancelled']);
             }
         }
     }

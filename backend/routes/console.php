@@ -16,6 +16,7 @@ Schedule::job(new GenerateDailyAnalyticsJob)->dailyAt('00:00');
 Schedule::job(new SyncInventoryJob)->everyFiveMinutes();
 // Channel orders the ERP did not take yet (it was down, or a product was not linked): try again.
 Schedule::call(fn () => Order::where('erp_status', 'failed')
+    ->whereNotIn('status', ['cancelled', 'canceled', 'unsupplied'])
     ->where('erp_attempts', '<', WriteErpSaleOrderJob::MAX_ATTEMPTS)
     ->pluck('id')->each(fn ($id) => WriteErpSaleOrderJob::dispatch($id)))->everyTenMinutes()->name('retry-erp-sale-orders');
 // Integrations are pulled over each platform's API on a schedule, never left to webhooks alone.
