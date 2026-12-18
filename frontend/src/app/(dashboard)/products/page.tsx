@@ -32,7 +32,7 @@ import { useT } from '@/i18n';
 
 const PER_PAGE = 50;
 
-type ProductFilter = 'out_of_stock' | 'low_stock' | 'no_price' | 'no_sku';
+type ProductFilter = 'out_of_stock' | 'low_stock' | 'no_price' | 'no_sku' | 'unlinked';
 
 type SortKey = 'sku' | 'name' | 'price' | 'stock';
 
@@ -42,6 +42,7 @@ type ProductSummary = {
   low_stock: number;
   no_price: number;
   no_sku: number;
+  unlinked: number;
   low_stock_below: number;
   stock_value: { value: number; priced_units: number; unpriced_units: number } | null;
 };
@@ -225,6 +226,7 @@ export default function ProductsPage() {
     { key: 'low_stock', label: t('products.list.cardLowStock'), value: summary?.low_stock, hint: summary ? `${t('products.list.cardLowStockHint')} ${summary.low_stock_below}` : undefined, tone: 'text-warning' },
     { key: 'no_price', label: t('products.list.cardNoPrice'), value: summary?.no_price, tone: 'text-negative' },
     { key: 'no_sku', label: t('products.list.cardNoSku'), value: summary?.no_sku, tone: 'text-warning' },
+    { key: 'unlinked', label: t('products.list.cardUnlinked'), value: summary?.unlinked, tone: 'text-warning' },
   ];
 
   return (
@@ -255,7 +257,7 @@ export default function ProductsPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7">
         {cards.map((card) => {
           const active = filter === card.key;
           return (

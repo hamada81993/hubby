@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\PlatformProduct;
 use App\Models\Product;
 use App\Models\ProductCost;
 use App\Models\ProductVariant;
+use App\Models\Store;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -90,6 +92,18 @@ class ProductListSummaryTest extends TestCase
         $this->assertSame(['A', 'C', 'B'], $skus('sort=stock&direction=desc'));
         $this->assertSame(['A', 'B', 'C'], $skus('sort=sku'));
         $this->withHeaders($headers)->getJson('/api/products?sort=id;drop')->assertStatus(422);
+    }
+
+    public function test_products_on_no_store_are_counted_and_listed(): void
+    {
+        [$org, $headers] = $this->member();
+        $store = Store::create(['organization_id' => $org->id, 'name' => 'Odoo', 'platform' => 'odoo', 'status' => 'connected']);
+        $linked = $this->product($org, 'LINKED', 10, 1);
+        PlatformProduct::create(['product_variant_id' => $linked->variants()->first()->id, 'store_id' => $store->id, 'external_id' => '1']);
+        $this->product($org, 'LEFTOVER', 0, 0);
+
+        $this->withHeaders($headers)->getJson('/api/products/summary')->assertOk()->assertJsonPath('unlinked', 1);
+        $this->assertSame(['LEFTOVER'], collect($this->withHeaders($headers)->getJson('/api/products?filter=unlinked')->json('data'))->pluck('sku')->all());
     }
 
     public function test_stock_value_is_hidden_from_those_who_may_not_see_costs(): void

@@ -72,6 +72,10 @@ class SyncProductsJob implements ShouldQueue
                 $extras->warehouses($this->store);
                 $extras->priceLists($this->store);
             }
+            if ($service instanceof OdooService) {
+                // Pictures are big, so they come over in their own job, in small batches.
+                SyncOdooImagesJob::dispatch($this->store);
+            }
 
             $total = is_countable($products) ? count($products) : count($skipped);
             if ($skipped !== [] && count($skipped) >= $total) {
@@ -108,8 +112,12 @@ class SyncProductsJob implements ShouldQueue
         $product->fill([
             // Platforms allow longer names than the column holds (an Odoo name can run past 255).
             'name' => mb_substr((string) $mappedData['name'], 0, 255), 'description' => $mappedData['description'],
-            'price' => $mappedData['price'], 'image_url' => $mappedData['image_url'],
+            'price' => $mappedData['price'],
         ]);
+        // A platform that sends no picture (Odoo: see SyncOdooImagesJob) must not wipe the one we have.
+        if (! empty($mappedData['image_url'])) {
+            $product->image_url = $mappedData['image_url'];
+        }
         if (! $product->exists || $canUpdateStock) {
             $product->stock = $mappedData['stock'];
         }

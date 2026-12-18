@@ -24,7 +24,7 @@ class ProductController extends Controller
     public function index(Request $request)
     {
         $request->validate([
-            'filter' => 'nullable|in:out_of_stock,low_stock,no_price,no_sku',
+            'filter' => 'nullable|in:out_of_stock,low_stock,no_price,no_sku,unlinked',
             'per_page' => 'nullable|integer|min:1|max:200',
             'sort' => 'nullable|in:sku,name,price,stock',
             'direction' => 'nullable|in:asc,desc',
@@ -80,6 +80,7 @@ class ProductController extends Controller
             'low_stock' => $count('low_stock'),
             'no_price' => $count('no_price'),
             'no_sku' => $count('no_sku'),
+            'unlinked' => $count('unlinked'),
             'low_stock_below' => self::LOW_STOCK,
             'stock_value' => $seesCost ? $this->stockValue((int) $organizationId) : null,
         ]);
@@ -91,6 +92,11 @@ class ProductController extends Controller
             'out_of_stock' => $query->where('stock', '<=', 0),
             'low_stock' => $query->whereBetween('stock', [1, self::LOW_STOCK]),
             'no_price' => $query->where(fn ($q) => $q->whereNull('price')->orWhere('price', '<=', 0)),
+            // Not listed on any store this organization has now: left over from a store that was
+            // removed, an import, or test data. Shown so the merchant can review and delete them.
+            'unlinked' => $query->whereDoesntHave('variants.platformProducts', fn ($q) => $q->whereHas(
+                'store', fn ($s) => $s->whereColumn('stores.organization_id', 'products.organization_id')
+            )),
             'no_sku' => $query->where(function ($q) {
                 $q->whereNull('sku')->orWhere('sku', '');
                 foreach (self::MADE_UP_SKU as $pattern) {

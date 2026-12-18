@@ -13,6 +13,7 @@ use App\Services\Integrations\OdooService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class OdooProductSyncTest extends TestCase
@@ -140,6 +141,69 @@ class OdooProductSyncTest extends TestCase
         $log = SyncLog::where('store_id', $store->id)->latest('id')->first();
         $this->assertSame('success', $log->status);
         $this->assertStringContainsString('stock on hand', $log->message);
+    }
+
+    public function test_pictures_are_copied_to_our_storage_and_only_fetched_again_when_changed(): void
+    {
+        Storage::fake('public');
+        $png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+        $svg = base64_encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+        $imageReads = 0;
+        $writeDate = '2026-12-01 10:00:00';
+
+        Http::fake(function (Request $request) use ($png, $svg, &$imageReads, &$writeDate) {
+            if (str_ends_with($request->url(), '/res.users/context_get')) {
+                return Http::response(['lang' => 'en_US']);
+            }
+            $fields = $request['fields'] ?? [];
+            if (str_contains($request->url(), 'product.template')) {
+                if ($fields === ['image_512']) {
+                    $imageReads++;
+
+                    return Http::response([['id' => 5, 'image_512' => $png], ['id' => 6, 'image_512' => $svg], ['id' => 7, 'image_512' => false]]);
+                }
+                if ($fields === ['write_date']) {
+                    return Http::response([['id' => 5, 'write_date' => $writeDate], ['id' => 6, 'write_date' => $writeDate], ['id' => 7, 'write_date' => $writeDate]]);
+                }
+
+                return Http::response([
+                    ['id' => 5, 'name' => 'Amber candle', 'default_code' => 'AMB', 'barcode' => false, 'list_price' => 115.0, 'description_sale' => false],
+                    ['id' => 6, 'name' => 'Svg thing', 'default_code' => 'SVG', 'barcode' => false, 'list_price' => 5.0, 'description_sale' => false],
+                    ['id' => 7, 'name' => 'Mist', 'default_code' => 'MST', 'barcode' => false, 'list_price' => 9.0, 'description_sale' => false],
+                ]);
+            }
+            if (str_contains($request->url(), 'product.product')) {
+                return Http::response([
+                    ['id' => 50, 'product_tmpl_id' => [5, 'Amber candle'], 'display_name' => 'Amber candle', 'default_code' => 'AMB', 'barcode' => false, 'lst_price' => 115.0, 'qty_available' => 1.0],
+                    ['id' => 60, 'product_tmpl_id' => [6, 'Svg thing'], 'display_name' => 'Svg thing', 'default_code' => 'SVG', 'barcode' => false, 'lst_price' => 5.0, 'qty_available' => 1.0],
+                    ['id' => 70, 'product_tmpl_id' => [7, 'Mist'], 'display_name' => 'Mist', 'default_code' => 'MST', 'barcode' => false, 'lst_price' => 9.0, 'qty_available' => 1.0],
+                ]);
+            }
+
+            return Http::response([]);
+        });
+
+        $store = $this->odooStore('acme.odoo.com');
+        // Mist already has a picture someone uploaded in Hubby; Odoo has none for it.
+        Product::create(['organization_id' => $store->organization_id, 'name' => 'Mist', 'sku' => 'MST', 'price' => 9, 'stock' => 1, 'image_url' => 'https://hubby.test/storage/products/own.jpg']);
+        (new SyncProductsJob($store))->handle(); // the picture job runs right after, on the sync queue
+
+        $amber = Product::where('sku', 'AMB')->first()->image_url;
+        $this->assertStringContainsString('/storage/products/odoo/'.$store->organization_id.'/', $amber);
+        Storage::disk('public')->assertExists(substr($amber, strpos($amber, '/storage/') + 9));
+        $this->assertNull(Product::where('sku', 'SVG')->first()->image_url, 'An SVG is never stored.');
+        $this->assertSame('https://hubby.test/storage/products/own.jpg', Product::where('sku', 'MST')->first()->image_url);
+        $this->assertSame(1, $imageReads);
+
+        // Nothing changed in Odoo: the next sync keeps the pictures and asks for none.
+        (new SyncProductsJob($store))->handle();
+        $this->assertSame($amber, Product::where('sku', 'AMB')->first()->image_url);
+        $this->assertSame(1, $imageReads);
+
+        // A template edited in Odoo is asked for again.
+        $writeDate = '2026-12-02 09:00:00';
+        (new SyncProductsJob($store))->handle();
+        $this->assertSame(2, $imageReads);
     }
 
     public function test_a_rejected_key_marks_the_store_as_failed_with_a_reason(): void

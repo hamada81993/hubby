@@ -111,8 +111,7 @@ class OdooService extends BaseIntegrationService
                 'description' => $this->text($template['description_sale'] ?? null),
                 'price' => (float) ($template['list_price'] ?? 0),
                 'stock' => array_sum(array_column($mapped, 'stock')),
-                // Odoo serves product images only to a signed-in session, so there is no
-                // address the dashboard could load one from.
+                // Odoo serves images only to a signed-in session; SyncOdooImagesJob copies them to us.
                 'image_url' => null,
                 'variants' => $mapped,
             ];
@@ -271,10 +270,10 @@ class OdooService extends BaseIntegrationService
      * variants and dropped, one at a time, if this Odoo refuses them: stock when there is no
      * Inventory app, cost when the key's user may not see cost prices.
      */
-    protected function readAll(Store $store, string $model, array $domain, array $fields): array
+    protected function readAll(Store $store, string $model, array $domain, array $fields, bool $withOptional = true): array
     {
         // Optional fields, tried together and given up one by one from the end.
-        $optional = $model === 'product.product' ? ['qty_available', 'standard_price'] : [];
+        $optional = $withOptional && $model === 'product.product' ? ['qty_available', 'standard_price'] : [];
         $records = [];
         $offset = 0;
 
@@ -308,6 +307,56 @@ class OdooService extends BaseIntegrationService
                 throw new RuntimeException('This Odoo has more than '.self::MAX_RECORDS.' products, which is above what one sync reads.');
             }
         }
+    }
+
+    /**
+     * Each sellable product template's id and when it last changed, so pictures are only
+     * fetched again for templates edited since the last copy.
+     *
+     * @return array<int, string> template id => write_date
+     */
+    public function templateVersions(Store $store): array
+    {
+        $versions = [];
+        foreach ($this->readAll($store, 'product.template', [['sale_ok', '=', true]], ['write_date']) as $row) {
+            $versions[(int) $row['id']] = (string) ($row['write_date'] ?? '');
+        }
+
+        return $versions;
+    }
+
+    /**
+     * The picture of each given template, as Odoo stores it (base64), at 512 pixels. A template
+     * without a picture comes back as null.
+     *
+     * @param  array<int, int>  $templateIds  at most a small batch; each picture is tens of KB
+     * @return array<int, ?string> template id => base64 picture
+     */
+    public function templateImages(Store $store, array $templateIds): array
+    {
+        $rows = $this->call($store, 'product.template', 'search_read', [
+            'domain' => [['id', 'in', array_values($templateIds)]],
+            'fields' => ['image_512'],
+            'limit' => count($templateIds),
+        ]);
+        $images = [];
+        foreach ($rows as $row) {
+            $images[(int) $row['id']] = is_string($row['image_512'] ?? null) && $row['image_512'] !== '' ? $row['image_512'] : null;
+        }
+
+        return $images;
+    }
+
+    /** Which Odoo template each product variant (product.product id) belongs to. */
+    public function variantTemplates(Store $store): array
+    {
+        $map = [];
+        foreach ($this->readAll($store, 'product.product', [['sale_ok', '=', true]], ['product_tmpl_id'], withOptional: false) as $row) {
+            $template = is_array($row['product_tmpl_id']) ? $row['product_tmpl_id'][0] : $row['product_tmpl_id'];
+            $map[(string) $row['id']] = (int) $template;
+        }
+
+        return $map;
     }
 
     /** One model method call, over whichever transport this Odoo answers on. */
