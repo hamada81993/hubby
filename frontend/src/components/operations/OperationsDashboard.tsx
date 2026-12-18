@@ -18,6 +18,7 @@ import { useAuthStore } from "@/store/auth";
 import { useI18n } from "@/i18n";
 import { Money } from "@/components/ui/Money";
 import LiveHub, { type HubStore } from "./LiveHub";
+import ErpOrdersPanel from "./ErpOrdersPanel";
 
 type Summary = {
   base_currency: string;
@@ -447,6 +448,7 @@ export default function OperationsDashboard() {
           )}
         </p>
       )}
+      <ErpOrdersPanel org={org} />
       <section id="hub-queues" className="scroll-mt-24 rounded-[28px] border border-border bg-card p-5 md:p-7">
         <div className="flex items-center gap-2 mb-1">
           <Activity size={19} className="text-primary" />

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\WriteErpSaleOrderJob;
 use App\Models\CodTransaction;
 use App\Models\Order;
 use App\Models\Organization;
@@ -11,6 +12,8 @@ use App\Models\ReturnRequest;
 use App\Models\Shipment;
 use App\Models\Store;
 use App\Models\SyncLog;
+use App\Support\ErpErrorKind;
+use App\Support\SyncErrorText;
 use Illuminate\Http\Request;
 
 /** Live operational queues. Financial reports keep their separate cost.access gate. */
@@ -87,7 +90,7 @@ class OperationsController extends Controller
             // Provider error strings can contain credentials, so a failed job's reason is cleaned first.
             $logs = SyncLog::where('store_id', $store->id)->latest('id')->limit(15)->get(['id', 'type', 'status', 'message', 'created_at', 'updated_at'])
                 ->map(function (SyncLog $log) use ($store) {
-                    $log->message = $log->status === 'failed' ? \App\Support\SyncErrorText::clean($log->message, $store->integration) : null;
+                    $log->message = $log->status === 'failed' ? SyncErrorText::clean($log->message, $store->integration) : null;
 
                     return $log;
                 });
@@ -106,6 +109,54 @@ class OperationsController extends Controller
                 'logs' => $logs,
             ];
         }));
+    }
+
+    /**
+     * Channel orders that have not reached the ERP yet, with a reason a merchant can act on.
+     * Their stock stays held until they do.
+     */
+    public function erpOrders(Request $request)
+    {
+        $organizationId = (int) $request->header('X-Organization-Id');
+        $orders = Order::whereHas('store', fn ($q) => $q->where('organization_id', $organizationId))
+            ->whereIn('erp_status', ['pending', 'writing', 'failed'])
+            ->whereNotIn('status', ['cancelled', 'canceled', 'unsupplied'])
+            ->with('store:id,name,platform')
+            ->orderBy('id')
+            ->limit(200)
+            ->get(['id', 'store_id', 'external_id', 'placed_at', 'total', 'currency', 'erp_status', 'erp_error', 'erp_attempts', 'updated_at']);
+
+        $erpIntegration = Store::where('organization_id', $organizationId)->where('is_master', true)->with('integration')->first()?->integration;
+
+        return response()->json($orders->map(fn ($order) => [
+            'id' => $order->id,
+            'store' => $order->store?->only(['id', 'name', 'platform']),
+            'external_id' => $order->external_id,
+            'placed_at' => $order->placed_at,
+            'total' => $order->total,
+            'currency' => $order->currency,
+            'erp_status' => $order->erp_status,
+            'attempts' => $order->erp_attempts,
+            'kind' => $order->erp_status === 'failed' ? ErpErrorKind::of($order->erp_error) : null,
+            'reason' => $order->erp_status === 'failed' ? ErpErrorKind::explain($order->erp_error) : null,
+            // The ERP's own words, cleaned of secrets and database details, for whoever fixes it.
+            'detail' => $order->erp_status === 'failed' ? SyncErrorText::clean($order->erp_error, $erpIntegration) : null,
+        ]));
+    }
+
+    /** After fixing the cause (a product link, a permission): try the order again now. */
+    public function resendErpOrder(Request $request, int $id)
+    {
+        $organization = Organization::findOrFail($request->header('X-Organization-Id'));
+        $role = $organization->users()->where('users.id', $request->user()->id)->first()?->pivot->role;
+        abort_unless(in_array($role, ['owner', 'admin'], true), 403);
+
+        $order = Order::whereHas('store', fn ($q) => $q->where('organization_id', $organization->id))
+            ->whereIn('erp_status', ['failed', 'pending'])->findOrFail($id);
+        $order->update(['erp_status' => 'failed', 'erp_attempts' => 0]);
+        WriteErpSaleOrderJob::dispatch($order->id);
+
+        return response()->json(['message' => 'Sent again.']);
     }
 
     public function search(Request $request)

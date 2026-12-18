@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Jobs\PushInventoryJob;
 use App\Jobs\SyncOrdersJob;
 use App\Jobs\WriteErpSaleOrderJob;
+use App\Models\Notification;
 use App\Models\Order;
 use App\Models\PlatformProduct;
 use App\Models\Product;
@@ -12,6 +13,7 @@ use App\Models\ProductVariant;
 use App\Models\StockReservation;
 use App\Models\Store;
 use App\Models\User;
+use App\Models\Warehouse;
 use App\Services\Erp\WritesSalesOrders;
 use App\Services\Inventory\StockAllocator;
 use App\Services\Inventory\StockReservations;
@@ -89,7 +91,7 @@ class ChannelSaleHoldTest extends TestCase
     }
 
     /** An ERP that records what it is asked to write. */
-    private function fakeErp(bool $fail = false): object
+    private function fakeErp(bool|string $fail = false): object
     {
         return new class($fail) implements WritesSalesOrders
         {
@@ -97,13 +99,16 @@ class ChannelSaleHoldTest extends TestCase
 
             public array $cancelled = [];
 
-            public function __construct(private bool $fail) {}
+            public function __construct(private bool|string $fail) {}
 
-            public function writeSaleOrder(Store $erp, Order $order, string $customerName, array $lines): string
+            public ?string $warehouse = null;
+
+            public function writeSaleOrder(Store $erp, Order $order, string $customerName, array $lines, ?string $warehouseId = null): string
             {
                 if ($this->fail) {
-                    throw new \RuntimeException('Odoo is down');
+                    throw new \RuntimeException(is_string($this->fail) ? $this->fail : 'Odoo is down');
                 }
+                $this->warehouse = $warehouseId;
                 $this->written[] = compact('customerName', 'lines') + ['order' => $order->external_id];
 
                 return '77';
@@ -208,6 +213,83 @@ class ChannelSaleHoldTest extends TestCase
         $this->writeJob($order->id, $erp);
         $this->assertSame([], $erp->written);
         $this->assertSame(10, $this->offeredToTrendyol());
+    }
+
+    public function test_unlinked_stores_only_lower_the_store_that_sold(): void
+    {
+        Queue::fake();
+        $this->trendyol->organization->update(['sale_reduces_all_channels' => false]);
+        $noon = Store::create(['organization_id' => $this->trendyol->organization_id, 'name' => 'Noon', 'platform' => 'noon', 'status' => 'connected', 'push_scope' => 'all']);
+        $this->pull([$this->trendyolOrder('TY-6', 'Created', 2)]);
+
+        $org = $this->trendyol->organization;
+        $allocator = app(StockAllocator::class);
+        $this->assertSame(8, $allocator->quantityFor($this->variant->fresh(), $this->trendyol, $org, $org->stores()->get()));
+        $this->assertSame(10, $allocator->quantityFor($this->variant->fresh(), $noon, $org, $org->stores()->get()));
+        Queue::assertPushed(PushInventoryJob::class, fn ($job) => true);
+    }
+
+    public function test_two_runs_at_once_write_the_order_only_once(): void
+    {
+        Queue::fake();
+        $this->pull([$this->trendyolOrder('TY-7', 'Created', 1)]);
+        $order = Order::where('external_id', 'TY-7')->firstOrFail();
+        // Another run has claimed it and is writing right now.
+        $order->update(['erp_status' => 'writing']);
+
+        $erp = $this->fakeErp();
+        $this->writeJob($order->id, $erp);
+        $this->assertSame([], $erp->written);
+
+        // A run that died half way is taken over after a while.
+        $this->travel(WriteErpSaleOrderJob::STALE_MINUTES + 1)->minutes();
+        $this->writeJob($order->id, $erp);
+        $this->assertCount(1, $erp->written);
+        $this->writeJob($order->id, $erp);
+        $this->assertCount(1, $erp->written, 'Written orders are never written again.');
+    }
+
+    public function test_prices_and_warehouse_follow_the_store_setup(): void
+    {
+        Queue::fake();
+        // Hubby states prices with VAT (15%); Trendyol states them without.
+        $this->trendyol->organization->forceFill(['prices_include_vat' => false, 'default_vat_rate' => 0.15])->save();
+        $this->trendyol->update(['prices_include_vat' => true]);
+        $warehouse = Warehouse::create(['organization_id' => $this->trendyol->organization_id, 'name' => 'Riyadh', 'code' => 'RYD',
+            'meta' => ['odoo_store_id' => $this->odoo->id, 'odoo_id' => 3]]);
+        $this->trendyol->update(['erp_warehouse_id' => $warehouse->id]);
+
+        $this->pull([$this->trendyolOrder('TY-8', 'Created', 1)]);
+        $erp = $this->fakeErp();
+        $this->writeJob(Order::where('external_id', 'TY-8')->value('id'), $erp);
+
+        $this->assertSame('3', $erp->warehouse);
+        $this->assertEqualsWithDelta(2880 / 1.15, $erp->written[0]['lines'][0]['price'], 0.001);
+    }
+
+    public function test_an_order_that_keeps_failing_is_listed_with_its_reason_told_and_can_be_resent(): void
+    {
+        Queue::fake();
+        $user = User::factory()->create();
+        $user->organizations()->attach($this->trendyol->organization_id, ['role' => 'owner']);
+        $headers = ['Authorization' => 'Bearer '.$user->createToken('t')->plainTextToken, 'X-Organization-Id' => $this->trendyol->organization_id];
+        $this->pull([$this->trendyolOrder('TY-9', 'Created', 1)]);
+        $order = Order::where('external_id', 'TY-9')->firstOrFail();
+
+        foreach (range(1, WriteErpSaleOrderJob::MAX_ATTEMPTS) as $i) {
+            $this->writeJob($order->id, $this->fakeErp('Odoo refused sale.order.create: You are not allowed to access Sales Order'));
+        }
+        $this->assertSame(1, Notification::where('type', 'error')->count(), 'Told once, at the last quick retry.');
+        $this->assertSame(9, $this->offeredToTrendyol(), 'Its stock stays held.');
+
+        $this->withHeaders($headers)->getJson('/api/operations/erp-orders')->assertOk()
+            ->assertJsonPath('0.external_id', 'TY-9')
+            ->assertJsonPath('0.kind', 'permission')
+            ->assertJsonPath('0.attempts', WriteErpSaleOrderJob::MAX_ATTEMPTS);
+
+        $this->withHeaders($headers)->postJson("/api/operations/erp-orders/{$order->id}/resend")->assertOk();
+        $this->assertSame(0, $order->fresh()->erp_attempts);
+        Queue::assertPushed(WriteErpSaleOrderJob::class, fn ($job) => $job->orderId === $order->id);
     }
 
     public function test_orders_from_before_the_channel_was_connected_are_left_alone(): void

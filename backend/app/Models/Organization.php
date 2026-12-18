@@ -3,8 +3,8 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Organization extends Model
 {
@@ -15,6 +15,7 @@ class Organization extends Model
         'stock_allocation_mode',
         'stock_split_basis',
         'allow_oversell',
+        'sale_reduces_all_channels',
         'invoice_source',
     ];
 

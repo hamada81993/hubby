@@ -15,6 +15,10 @@ interface Setup {
   is_master: boolean;
   push_scope: 'all' | 'selected';
   push_category_ids: number[];
+  prices_include_vat: boolean | null;
+  erp_warehouse_id: number | null;
+  sale_reduces_all_channels: boolean;
+  organization_prices_include_vat: boolean;
   push: { variants: number; matched: number; unmatched: number };
   all_variants: number;
   options: {
@@ -73,7 +77,13 @@ export default function StoreSetupModal({ store, onClose }: { store: { id: numbe
         channel_warehouse: setup.channel_warehouse,
         warehouse_ids: setup.warehouse_ids,
         price_list_id: setup.price_list_id,
-        ...(setup.is_master ? {} : { push_scope: setup.push_scope, push_category_ids: setup.push_category_ids }),
+        ...(setup.is_master ? {} : {
+          push_scope: setup.push_scope,
+          push_category_ids: setup.push_category_ids,
+          prices_include_vat: setup.prices_include_vat,
+          erp_warehouse_id: setup.erp_warehouse_id,
+          sale_reduces_all_channels: setup.sale_reduces_all_channels,
+        }),
       });
       onClose();
     } catch (err: any) {
@@ -149,6 +159,51 @@ export default function StoreSetupModal({ store, onClose }: { store: { id: numbe
               </div>
             )}
           </div>
+
+          {!setup.is_master && (
+            <div className="space-y-5">
+              <div>
+                <p className="text-sm font-bold">{l('Are prices on this store with VAT or without it?', 'هل الأسعار على هذا المتجر شاملة الضريبة أم بدونها؟')}</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {setup.organization_prices_include_vat
+                    ? l('Hubby and your ERP keep prices with VAT. A store that shows them without VAT gets them converted both ways: on its orders and on the prices Hubby sends it.', 'Hubby والـ ERP يحفظان الأسعار شاملة الضريبة. لو المتجر يعرضها بدون ضريبة، تُحوَّل في الاتجاهين: في أوردراته وفي الأسعار التي يرسلها Hubby له.')
+                    : l('Hubby and your ERP keep prices without VAT. A store that shows them with VAT gets them converted both ways: on its orders and on the prices Hubby sends it.', 'Hubby والـ ERP يحفظان الأسعار بدون ضريبة. لو المتجر يعرضها شاملة الضريبة، تُحوَّل في الاتجاهين: في أوردراته وفي الأسعار التي يرسلها Hubby له.')}
+                </p>
+                <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {([[false, l('Without VAT', 'بدون ضريبة')], [true, l('With VAT', 'شاملة الضريبة')]] as const).map(([value, label]) => (
+                    <label key={String(value)} className="flex cursor-pointer items-center gap-3 rounded-xl border border-border p-3 text-sm">
+                      <input type="radio" name="prices_include_vat" className="h-4 w-4 accent-[var(--action)]" checked={setup.prices_include_vat === value} onChange={() => setSetup({ ...setup, prices_include_vat: value })} />
+                      <span className="font-bold">{label}</span>
+                    </label>
+                  ))}
+                </div>
+                {setup.prices_include_vat === null && (
+                  <p className="mt-2 rounded-xl bg-warning/10 p-3 text-xs text-warning">
+                    {l('Not answered yet. Until you answer, prices are taken to be stated the same way as in Hubby, and a wrong guess changes every sale order total.', 'لم تُجب بعد. لحد ما تجاوب، الأسعار تُعامل كأنها بنفس طريقة Hubby، ولو ده غلط هيتغير إجمالي كل أمر بيع.')}
+                  </p>
+                )}
+              </div>
+
+              {setup.options.warehouses.length > 0 && (
+                <label className="block">
+                  <span className="text-sm font-bold">{l('ERP warehouse for this store’s orders', 'مخزن الـ ERP لأوردرات هذا المتجر')}</span>
+                  <span className="mt-1 block text-xs text-muted-foreground">{l('Its sale orders are written against this warehouse. Left empty: the only warehouse it sells from, or the ERP’s default.', 'أوامر البيع تُكتب على هذا المخزن. لو فاضي: المخزن الوحيد اللي بيبيع منه، أو المخزن الافتراضي في الـ ERP.')}</span>
+                  <select className={`${field} mt-2`} value={setup.erp_warehouse_id ?? ''} onChange={(e) => setSetup({ ...setup, erp_warehouse_id: e.target.value ? Number(e.target.value) : null })}>
+                    <option value="">{l('Automatic', 'تلقائي')}</option>
+                    {setup.options.warehouses.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.code}</option>)}
+                  </select>
+                </label>
+              )}
+
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border p-3 text-sm">
+                <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--action)]" checked={setup.sale_reduces_all_channels} onChange={(e) => setSetup({ ...setup, sale_reduces_all_channels: e.target.checked })} />
+                <span>
+                  <span className="block font-bold">{l('A sale on any store lowers the stock on all stores', 'البيع في أي متجر ينقّص الكمية على كل المتاجر')}</span>
+                  <span className="mt-1 block text-xs text-muted-foreground">{l('Applies to all your stores. Turned off, a sale lowers only the store it came from until the ERP’s stock is read again.', 'الإعداد ده لكل متاجرك. لو اتقفل، البيعة تنقّص المتجر اللي اتباع منه بس لحد ما نقرا مخزون الـ ERP تاني.')}</span>
+                </span>
+              </label>
+            </div>
+          )}
 
           {!setup.is_master && (
             <div>

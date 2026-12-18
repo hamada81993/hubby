@@ -27,9 +27,20 @@ return new class extends Migration
             $table->index(['product_variant_id', 'released_at']);
         });
 
+        // A sale on one store lowers the stock on every store (the default), or only on its own.
+        Schema::table('organizations', function (Blueprint $table) {
+            $table->boolean('sale_reduces_all_channels')->default(true);
+        });
+
+        Schema::table('stores', function (Blueprint $table) {
+            // The ERP warehouse this store's orders are written against.
+            $table->foreignId('erp_warehouse_id')->nullable()->constrained('warehouses')->nullOnDelete();
+            // Whether its prices include VAT is stores.prices_include_vat, already there.
+        });
+
         Schema::table('orders', function (Blueprint $table) {
             $table->string('erp_ref')->nullable();
-            // pending, written, failed, cancelled, skipped
+            // pending, writing, written, failed, cancelled, skipped
             $table->string('erp_status', 16)->nullable();
             $table->text('erp_error')->nullable();
             $table->unsignedTinyInteger('erp_attempts')->default(0);
@@ -40,6 +51,12 @@ return new class extends Migration
     {
         Schema::table('orders', function (Blueprint $table) {
             $table->dropColumn(['erp_ref', 'erp_status', 'erp_error', 'erp_attempts']);
+        });
+        Schema::table('stores', function (Blueprint $table) {
+            $table->dropConstrainedForeignId('erp_warehouse_id');
+        });
+        Schema::table('organizations', function (Blueprint $table) {
+            $table->dropColumn('sale_reduces_all_channels');
         });
         Schema::dropIfExists('stock_reservations');
     }

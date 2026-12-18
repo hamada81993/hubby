@@ -385,7 +385,7 @@ class OdooService extends BaseIntegrationService implements WritesSalesOrders
      * delivers and invoices it there. The order's client reference is the channel order, so
      * running this again finds the same sale order instead of making a second one.
      */
-    public function writeSaleOrder(Store $erp, Order $order, string $customerName, array $lines): string
+    public function writeSaleOrder(Store $erp, Order $order, string $customerName, array $lines, ?string $warehouseId = null): string
     {
         $reference = mb_substr($customerName.' '.$order->external_id, 0, 255);
         $existing = $this->call($erp, 'sale.order', 'search_read', [
@@ -406,6 +406,7 @@ class OdooService extends BaseIntegrationService implements WritesSalesOrders
             'partner_id' => $this->channelPartner($erp, $customerName),
             'client_order_ref' => $reference,
             'origin' => $reference,
+            ...($warehouseId !== null ? ['warehouse_id' => (int) $warehouseId] : []),
             'order_line' => array_map(fn (array $line) => [0, 0, [
                 'product_id' => (int) $line['erp_product_id'],
                 'product_uom_qty' => $line['quantity'],

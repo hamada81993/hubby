@@ -49,6 +49,11 @@ class ChannelSetupController extends Controller
             'is_master' => (bool) $store->is_master,
             'push_scope' => $store->push_scope,
             'push_category_ids' => $store->pushCategories()->pluck('categories.id'),
+            'prices_include_vat' => $store->prices_include_vat,
+            'erp_warehouse_id' => $store->erp_warehouse_id,
+            'sale_reduces_all_channels' => (bool) (Organization::whereKey($store->organization_id)->value('sale_reduces_all_channels') ?? true),
+            // How Hubby and the ERP state prices, which the channel's answer is converted from.
+            'organization_prices_include_vat' => (bool) (Organization::whereKey($store->organization_id)->value('prices_include_vat') ?? true),
             'push' => $this->pushCounts($store),
             'all_variants' => ProductVariant::where('organization_id', $store->organization_id)->count(),
             'options' => [
@@ -75,6 +80,10 @@ class ChannelSetupController extends Controller
             'warehouse_ids.*' => ['integer', Rule::exists('warehouses', 'id')->where('organization_id', $org->id)],
             'price_list_id' => ['nullable', Rule::exists('price_lists', 'id')->where('organization_id', $org->id)],
             'push_scope' => ['nullable', Rule::in([Store::PUSH_ALL, Store::PUSH_SELECTED])],
+            'prices_include_vat' => 'nullable|boolean',
+            'erp_warehouse_id' => ['nullable', 'integer', Rule::exists('warehouses', 'id')->where('organization_id', $org->id)],
+            'sale_reduces_all_channels' => 'boolean',
+            'organization_prices_include_vat' => 'boolean',
             'push_category_ids' => 'array',
             'push_category_ids.*' => ['integer', Rule::exists('categories', 'id')->where('organization_id', $org->id)],
         ]);
@@ -83,6 +92,14 @@ class ChannelSetupController extends Controller
         $store->update(collect($data)->only(['market', 'channel_warehouse', 'price_list_id'])->all());
         if (! empty($data['push_scope'])) {
             $store->update(['push_scope' => $data['push_scope']]);
+        }
+        $store->update(collect($data)->only(['prices_include_vat', 'erp_warehouse_id'])->all());
+        if (array_key_exists('sale_reduces_all_channels', $data)) {
+            // One answer for the whole organization: does a sale on one store lower the others.
+            $org->update(['sale_reduces_all_channels' => $data['sale_reduces_all_channels']]);
+        }
+        if (array_key_exists('organization_prices_include_vat', $data)) {
+            $org->forceFill(['prices_include_vat' => $data['organization_prices_include_vat']])->save();
         }
         if (array_key_exists('push_category_ids', $data) && ! $store->is_master) {
             $store->pushCategories()->sync($data['push_category_ids']);

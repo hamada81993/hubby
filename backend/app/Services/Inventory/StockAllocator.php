@@ -40,7 +40,7 @@ class StockAllocator
         }
         // A store with warehouses assigned shares out their stock only. Units held for channel
         // sales the ERP has not counted yet are never offered again.
-        $stock = max(0, app(ChannelCatalogue::class)->stockFor($variant, $store) - app(StockReservations::class)->held($variant));
+        $stock = max(0, app(ChannelCatalogue::class)->stockFor($variant, $store) - app(StockReservations::class)->held($variant, $store));
         $mode = $organization->stock_allocation_mode ?? 'shared';
 
         if ($mode === 'manual') {

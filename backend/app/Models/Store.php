@@ -27,6 +27,8 @@ class Store extends Model
         'channel_warehouse',
         'price_list_id',
         'push_scope',
+        'erp_warehouse_id',
+        'prices_include_vat',
     ];
 
     /** Hubby sends stock and prices for every product, or only for those chosen for this store. */
@@ -44,6 +46,7 @@ class Store extends Model
         'last_synced_at' => 'datetime',
         'shipping_settings' => 'array',
         'safety_stock' => 'integer',
+        'prices_include_vat' => 'boolean',
     ];
 
     /** Products chosen for this store, or taken out of a chosen category (excluded). */

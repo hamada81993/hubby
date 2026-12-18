@@ -4,8 +4,10 @@ namespace App\Services\Inventory;
 
 use App\Jobs\PushInventoryJob;
 use App\Models\Order;
+use App\Models\Organization;
 use App\Models\ProductVariant;
 use App\Models\StockReservation;
+use App\Models\Store;
 use Carbon\CarbonInterface;
 
 /**
@@ -19,10 +21,32 @@ use Carbon\CarbonInterface;
  */
 class StockReservations
 {
-    /** Units currently held for this variant. */
-    public function held(ProductVariant $variant): int
+    /**
+     * Units held for this variant, as offered to $channel. With the stores linked (the
+     * default) every sale counts on every store; unlinked, a store only feels its own sales
+     * until the ERP's stock comes back lower.
+     */
+    public function held(ProductVariant $variant, ?Store $channel = null): int
     {
-        return (int) StockReservation::where('product_variant_id', $variant->id)->whereNull('released_at')->sum('quantity');
+        $query = StockReservation::where('product_variant_id', $variant->id)->whereNull('released_at');
+        if ($channel && ! $this->linked($channel->organization_id)) {
+            $query->whereHas('order', fn ($q) => $q->where('store_id', $channel->id));
+        }
+
+        return (int) $query->sum('quantity');
+    }
+
+    public function linked(int $organizationId): bool
+    {
+        return (bool) (Organization::whereKey($organizationId)->value('sale_reduces_all_channels') ?? true);
+    }
+
+    /** Send the variant's new number to every store, or only to the store that sold it. */
+    private function push(ProductVariant $variant, Order $order): void
+    {
+        $this->linked($order->store->organization_id)
+            ? PushInventoryJob::dispatch($variant)
+            : PushInventoryJob::dispatch($variant, null, $order->store);
     }
 
     /**
@@ -53,7 +77,7 @@ class StockReservations
                 ['organization_id' => $organizationId, 'quantity' => $line['quantity']],
             );
             if ($reservation->wasRecentlyCreated) {
-                PushInventoryJob::dispatch($line['variant']);
+                $this->push($line['variant'], $order);
             }
         }
 
@@ -69,11 +93,12 @@ class StockReservations
     /** The order was cancelled before the ERP counted it: give the units back now. */
     public function release(Order $order): void
     {
+        $order->loadMissing('store');
         StockReservation::where('order_id', $order->id)->whereNull('released_at')->with('productVariant')->get()
-            ->each(function (StockReservation $reservation) {
+            ->each(function (StockReservation $reservation) use ($order) {
                 $reservation->update(['released_at' => now()]);
                 if ($reservation->productVariant) {
-                    PushInventoryJob::dispatch($reservation->productVariant);
+                    $this->push($reservation->productVariant, $order);
                 }
             });
     }

@@ -7,6 +7,7 @@ use App\Models\Store;
 use App\Services\Catalogue\ChannelCatalogue;
 use App\Services\Integrations\Contracts\SupportsPricePush;
 use App\Services\Integrations\IntegrationFactory;
+use App\Support\VatConvention;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -43,7 +44,8 @@ class PushPricesJob implements ShouldQueue
                         continue;
                     }
                     try {
-                        $service->updatePrice($store, $catalogue->channelSku($item->productVariant, $store), (float) $item->price);
+                        // The list states prices the organization's way; the channel may want them the other way.
+                        $service->updatePrice($store, $catalogue->channelSku($item->productVariant, $store), VatConvention::toChannel((float) $item->price, $store));
                     } catch (\Throwable $e) {
                         Log::error("PushPricesJob failed for store {$store->id}, variant {$item->product_variant_id}: ".$e->getMessage());
                     }
