@@ -11,6 +11,7 @@ use App\Models\ProductVariant;
 use App\Models\Store;
 use App\Models\User;
 use App\Services\Erp\WritesProducts;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
@@ -178,6 +179,33 @@ class ChannelNewProductsTest extends TestCase
         $this->assertTrue(ProductVariant::where('sku', 'NEW-4')->exists());
         $this->assertSame('created', ChannelListing::value('status'));
         Queue::assertPushed(WriteErpProductJob::class);
+    }
+
+    public function test_compare_now_runs_at_most_once_every_ten_minutes_per_store(): void
+    {
+        Queue::fake();
+        $this->withHeaders($this->headers)->postJson("/api/stores/{$this->trendyol->id}/compare-products")->assertOk();
+        $this->withHeaders($this->headers)->postJson("/api/stores/{$this->trendyol->id}/compare-products")->assertStatus(429);
+        $this->withHeaders($this->headers)->postJson('/api/channel-listings/compare')->assertStatus(429);
+        Queue::assertPushed(SyncProductsJob::class, 1);
+
+        $this->travel(Store::COMPARE_THROTTLE + 1)->seconds();
+        $this->withHeaders($this->headers)->postJson('/api/channel-listings/compare')->assertOk()->assertJsonPath('stores', 1);
+        Queue::assertPushed(SyncProductsJob::class, 2);
+    }
+
+    public function test_the_nightly_comparison_skips_manual_stores(): void
+    {
+        Queue::fake();
+        $manual = Store::create(['organization_id' => $this->trendyol->organization_id, 'name' => 'Noon', 'platform' => 'noon', 'status' => 'connected', 'products_compare' => 'manual']);
+        $event = collect(app(Schedule::class)->events())->first(fn ($e) => $e->description === 'compare-channel-products');
+        $this->assertSame('0 3 * * *', $event->expression);
+        $this->assertSame('Asia/Riyadh', $event->timezone);
+
+        $event->run($this->app);
+
+        Queue::assertPushed(SyncProductsJob::class, fn ($job) => (fn () => $this->store)->call($job)?->id === $this->trendyol->id);
+        Queue::assertNotPushed(SyncProductsJob::class, fn ($job) => (fn () => $this->store)->call($job)?->id === $manual->id);
     }
 
     public function test_only_managers_decide(): void

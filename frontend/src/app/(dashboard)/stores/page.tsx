@@ -7,7 +7,8 @@ import {
   Trash2,
   Crown,
   Plus,
-  SlidersHorizontal
+  SlidersHorizontal,
+  GitCompareArrows
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import api from '@/lib/api';
@@ -85,6 +86,20 @@ export default function StoresPage() {
       refresh();
     } catch (err) {
       console.error('Failed to set master store', err);
+    }
+  };
+
+  // Look for products this store has and Hubby does not, now rather than tonight.
+  const compareProducts = async (id: number) => {
+    try {
+      await api.post(`/stores/${id}/compare-products`);
+      window.alert(l('Comparing. New products show on Products → New from stores in a minute or two.', 'جاري المقارنة. المنتجات الجديدة هتظهر في المنتجات ← جديد من المتاجر خلال دقيقة أو اتنين.'));
+    } catch (err: any) {
+      window.alert(err.response?.status === 429
+        ? l('This store was compared a few minutes ago. Try again in 10 minutes.', 'المتجر ده اتقارن من دقايق. جرّب تاني بعد 10 دقايق.')
+        : err.response?.status === 403
+          ? l('Only the owner or an admin can do this.', 'ده للمالك أو المدير بس.')
+          : l('Could not start the comparison.', 'تعذر بدء المقارنة.'));
     }
   };
 
@@ -247,6 +262,16 @@ export default function StoresPage() {
                     >
                       <SlidersHorizontal size={15} />
                     </button>
+                    {!store.is_master && (
+                      <button
+                        className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                        title={l('Compare products now', 'قارن المنتجات دلوقتي')}
+                        aria-label={l('Compare products now', 'قارن المنتجات دلوقتي')}
+                        onClick={() => compareProducts(store.id)}
+                      >
+                        <GitCompareArrows size={15} />
+                      </button>
+                    )}
                     <button
                       className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                       title={t('stores.card.syncNow')}

@@ -30,6 +30,7 @@ class Store extends Model
         'erp_warehouse_id',
         'prices_include_vat',
         'new_products',
+        'products_compare',
     ];
 
     /** Hubby sends stock and prices for every product, or only for those chosen for this store. */
@@ -51,6 +52,11 @@ class Store extends Model
     ];
 
     public const NEW_PRODUCTS_MODES = ['off', 'review', 'auto'];
+
+    public const PRODUCTS_COMPARE = ['daily', 'manual'];
+
+    /** Seconds before "Compare now" may run again for the same store. */
+    public const COMPARE_THROTTLE = 600;
 
     /**
      * What happens to a product this store has and Hubby does not. Beside an ERP master the

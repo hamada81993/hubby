@@ -103,6 +103,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/channel-listings/{id}/create', [ChannelListingController::class, 'create']);
         Route::post('/channel-listings/{id}/ignore', [ChannelListingController::class, 'ignore']);
         Route::post('/stores/{id}/compare-products', [ChannelListingController::class, 'refresh']);
+        Route::post('/channel-listings/compare', [ChannelListingController::class, 'compareAll']);
         Route::get('/sku-links', [ChannelSetupController::class, 'skuLinks']);
         Route::put('/sku-links', [ChannelSetupController::class, 'setSkuLink']);
         Route::post('/sku-links/import', [ChannelSetupController::class, 'importSkuLinks']);

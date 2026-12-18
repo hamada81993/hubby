@@ -13,6 +13,8 @@ return new class extends Migration
             // review (list it for the merchant) or auto (link by code, or create it).
             // Null: review beside an ERP master, auto otherwise.
             $table->string('new_products', 10)->nullable();
+            // When its products are compared with Hubby's: every night, or only on request.
+            $table->string('products_compare', 10)->default('daily');
         });
 
         // Products a store has that Hubby does not (yet): the "new products from platforms" list.
@@ -41,7 +43,7 @@ return new class extends Migration
     {
         Schema::dropIfExists('channel_listings');
         Schema::table('stores', function (Blueprint $table) {
-            $table->dropColumn('new_products');
+            $table->dropColumn(['new_products', 'products_compare']);
         });
     }
 };

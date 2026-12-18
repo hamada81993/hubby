@@ -11,6 +11,7 @@ use App\Models\Store;
 use App\Services\Catalogue\ChannelListings;
 use App\Support\SyncErrorText;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 /** "New products from platforms": what the stores have and Hubby does not, and what to do. */
 class ChannelListingController extends Controller
@@ -83,14 +84,42 @@ class ChannelListingController extends Controller
         return response()->json(['message' => 'Saved.']);
     }
 
-    /** Compare a store's products now, instead of waiting for the hourly check. */
+    /** Compare one store's products now, instead of waiting for the night. */
     public function refresh(Request $request, int $storeId)
     {
         $org = $this->managedOrganization($request);
         $store = Store::where('organization_id', $org->id)->where('is_master', false)->findOrFail($storeId);
-        SyncProductsJob::dispatch($store);
+        if (! $this->startCompare($store)) {
+            return response()->json(['message' => 'This store was compared a few minutes ago. Try again in 10 minutes.'], 429);
+        }
 
         return response()->json(['message' => 'Checking.']);
+    }
+
+    /** Compare every store now (each at most once every 10 minutes). */
+    public function compareAll(Request $request)
+    {
+        $org = $this->managedOrganization($request);
+        $stores = Store::where('organization_id', $org->id)->where('is_master', false)->where('platform', '!=', 'odoo')
+            ->where('status', 'connected')->orderBy('id')->get()
+            ->filter(fn (Store $store) => $store->newProductsMode() !== 'off');
+        $started = $stores->filter(fn (Store $store) => $this->startCompare($store))->count();
+        if ($stores->isNotEmpty() && $started === 0) {
+            return response()->json(['message' => 'Your stores were compared a few minutes ago. Try again in 10 minutes.'], 429);
+        }
+
+        return response()->json(['message' => 'Checking.', 'stores' => $started]);
+    }
+
+    private function startCompare(Store $store): bool
+    {
+        // One comparison per store per 10 minutes, however often the button is pressed.
+        if (! Cache::add("compare-products:{$store->id}", true, Store::COMPARE_THROTTLE)) {
+            return false;
+        }
+        SyncProductsJob::dispatch($store);
+
+        return true;
     }
 
     private function listing(Organization $org, int $id): ChannelListing

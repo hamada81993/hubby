@@ -32,14 +32,20 @@ Schedule::call(fn () => $erpBacklog()->where('erp_attempts', '>=', WriteErpSaleO
 Schedule::job(new SyncOrdersJob(null, null, null, true))->everyMinute();
 // Products and prices hourly, from the master store only: pulling every channel would let each
 // one overwrite the price in turn.
-// Each sales channel's products are compared with Hubby's every hour: new ones are listed,
-// linked or created as the store is set to (new_products).
-Schedule::call(fn () => Store::where('is_master', false)->where('platform', '!=', 'odoo')->where('status', 'connected')->get()
+// Each sales channel's products are compared with Hubby's once a night, when the server is
+// quiet, a couple of minutes apart so they do not all run at once. Stores set to "manual"
+// are only compared when someone presses Compare now.
+Schedule::call(fn () => Store::where('is_master', false)->where('platform', '!=', 'odoo')->where('status', 'connected')
+    ->where('products_compare', 'daily')->orderBy('id')->get()
     ->filter(fn (Store $store) => $store->newProductsMode() !== 'off')
-    ->each(fn (Store $store) => SyncProductsJob::dispatch($store)))->hourly()->name('compare-channel-products');
-// Products made in Hubby from a channel that the ERP has not taken yet: try again.
+    ->values()
+    ->each(fn (Store $store, int $i) => SyncProductsJob::dispatch($store)->delay(now()->addMinutes(2 * $i))))
+    ->dailyAt('03:00')->timezone('Asia/Riyadh')->name('compare-channel-products');
+// Products made in Hubby from a channel that the ERP has not taken yet: try again nightly.
+// A quick look first; nothing is queued when nothing failed.
 Schedule::call(fn () => ChannelListing::where('status', 'created')->whereNotNull('erp_error')->whereNotNull('product_variant_id')
-    ->pluck('product_variant_id', 'id')->each(fn ($variantId, $id) => WriteErpProductJob::dispatch($variantId, $id)))->hourly()->name('retry-erp-products');
+    ->pluck('product_variant_id', 'id')->each(fn ($variantId, $id) => WriteErpProductJob::dispatch($variantId, $id)))
+    ->dailyAt('03:30')->timezone('Asia/Riyadh')->name('retry-erp-products');
 Schedule::call(fn () => Store::where('is_master', true)->each(fn ($store) => SyncProductsJob::dispatch($store)))
     ->hourly()->name('sync-master-products');
 // Keep expense_allocations current so the P&L's operating-expenses line stays accurate (spec 01).

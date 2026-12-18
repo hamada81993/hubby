@@ -19,6 +19,7 @@ interface Setup {
   erp_warehouse_id: number | null;
   sale_reduces_all_channels: boolean;
   new_products: 'off' | 'review' | 'auto';
+  products_compare: 'daily' | 'manual';
   has_erp_master: boolean;
   organization_prices_include_vat: boolean;
   push: { variants: number; matched: number; unmatched: number };
@@ -86,6 +87,7 @@ export default function StoreSetupModal({ store, onClose }: { store: { id: numbe
           erp_warehouse_id: setup.erp_warehouse_id,
           sale_reduces_all_channels: setup.sale_reduces_all_channels,
           new_products: setup.new_products,
+          products_compare: setup.products_compare,
         }),
       });
       onClose();
@@ -203,7 +205,7 @@ export default function StoreSetupModal({ store, onClose }: { store: { id: numbe
                 <p className="mt-1 text-xs text-muted-foreground">
                   {setup.has_erp_master
                     ? l('Your ERP keeps names, prices and stock: this store never changes the products you have, whatever you pick.', 'الـ ERP هو اللي بيحدد الأسماء والأسعار والمخزون: المتجر ده عمره ما هيغيّر منتجاتك الموجودة، أياً كان اختيارك.')
-                    : l('Checked every hour.', 'بتتراجع كل ساعة.')}
+                    : l('Your store is the source of products here.', 'المتجر هنا هو مصدر المنتجات.')}
                 </p>
                 <div className="mt-3 grid grid-cols-1 gap-2">
                   {([
@@ -220,6 +222,15 @@ export default function StoreSetupModal({ store, onClose }: { store: { id: numbe
                     </label>
                   ))}
                 </div>
+                {setup.new_products !== 'off' && (
+                  <label className="mt-3 block">
+                    <span className="text-xs font-bold">{l('When to compare', 'إمتى نقارن')}</span>
+                    <select className={`${field} mt-1`} value={setup.products_compare} onChange={(e) => setSetup({ ...setup, products_compare: e.target.value as 'daily' | 'manual' })}>
+                      <option value="daily">{l('Every night (3 AM)', 'كل ليلة (3 الفجر)')}</option>
+                      <option value="manual">{l('Only when I press Compare now', 'لما أضغط «قارن دلوقتي» بس')}</option>
+                    </select>
+                  </label>
+                )}
               </div>
 
               <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border p-3 text-sm">
