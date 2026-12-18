@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Jobs\SyncProductsJob;
 use App\Models\Category;
+use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductCost;
 use App\Models\ProductVariant;
@@ -238,6 +239,53 @@ class OdooProductSyncTest extends TestCase
         (new SyncProductsJob($store))->handle();
         $this->assertSame(2, Category::count());
         $this->assertSame('All / Notebooks', $laptops->fresh()->name);
+    }
+
+    public function test_a_channel_sale_becomes_a_confirmed_sale_order_once(): void
+    {
+        $calls = [];
+        $existing = [];
+        Http::fake(function (Request $request) use (&$calls, &$existing) {
+            if (str_contains($request->url(), '/json/2/')) {
+                return Http::response('Not found', 404); // Odoo 18: the classic API
+            }
+            $params = $request['params'];
+            if ($params['service'] === 'common') {
+                return Http::response(['jsonrpc' => '2.0', 'result' => 7]);
+            }
+            [, , , $model, $method, $args] = $params['args'];
+            $calls[] = "{$model}.{$method}";
+            $result = match ("{$model}.{$method}") {
+                'sale.order.search_read' => $existing,
+                'res.partner.search_read' => [],
+                'res.partner.create' => 12,
+                'sale.order.create' => 99,
+                default => true,
+            };
+            if ("{$model}.{$method}" === 'sale.order.create') {
+                $this->assertSame(12, $args[0]['partner_id']);
+                $this->assertSame('Trendyol TY-1', $args[0]['client_order_ref']);
+                $this->assertSame([0, 0, ['product_id' => 501, 'product_uom_qty' => 2, 'price_unit' => 2880.0]], $args[0]['order_line'][0]);
+            }
+            if ("{$model}.{$method}" === 'sale.order.action_confirm') {
+                $this->assertSame([[99]], $args);
+            }
+
+            return Http::response(['jsonrpc' => '2.0', 'result' => $result]);
+        });
+
+        $store = $this->odooStore('erp.example.com?db=acme');
+        $order = new Order(['external_id' => 'TY-1']);
+        $lines = [['erp_product_id' => '501', 'quantity' => 2, 'price' => 2880.0, 'name' => 'LT-1']];
+
+        $this->assertSame('99', app(OdooService::class)->writeSaleOrder($store, $order, 'Trendyol', $lines));
+        $this->assertSame(['sale.order.search_read', 'res.partner.search_read', 'res.partner.create', 'sale.order.create', 'sale.order.action_confirm'], $calls);
+
+        // Already written (a retry after a timeout): found by its reference, nothing new is made.
+        $calls = [];
+        $existing = [['id' => 99, 'state' => 'sale']];
+        $this->assertSame('99', (new OdooService)->writeSaleOrder($store, $order, 'Trendyol', $lines));
+        $this->assertSame(['sale.order.search_read'], $calls);
     }
 
     public function test_a_rejected_key_marks_the_store_as_failed_with_a_reason(): void

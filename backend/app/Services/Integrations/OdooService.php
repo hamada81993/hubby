@@ -3,7 +3,9 @@
 namespace App\Services\Integrations;
 
 use App\Models\Integration;
+use App\Models\Order;
 use App\Models\Store;
+use App\Services\Erp\WritesSalesOrders;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
@@ -20,7 +22,7 @@ use RuntimeException;
  * key. Older versions use the classic JSON-RPC external API, which also needs the database
  * name and the login.
  */
-class OdooService extends BaseIntegrationService
+class OdooService extends BaseIntegrationService implements WritesSalesOrders
 {
     private const PAGE = 200;
 
@@ -98,7 +100,8 @@ class OdooService extends BaseIntegrationService
                 'name' => (string) ($v['display_name'] ?? ''),
                 'sku' => $this->text($v['default_code'] ?? null) ?? $this->text($v['barcode'] ?? null) ?? 'ODOO-VAR-'.$v['id'],
                 'price' => (float) ($v['lst_price'] ?? $template['list_price'] ?? 0),
-                'stock' => (int) round((float) ($v['qty_available'] ?? 0)),
+                // What can still be sold; on hand when this Odoo does not give free_qty.
+                'stock' => (int) round((float) ($v['free_qty'] ?? $v['qty_available'] ?? 0)),
                 // Odoo's cost price, when this user is allowed to see it.
                 'cost' => isset($v['standard_price']) ? (float) $v['standard_price'] : null,
             ], $rows);
@@ -275,7 +278,8 @@ class OdooService extends BaseIntegrationService
     protected function readAll(Store $store, string $model, array $domain, array $fields, bool $withOptional = true): array
     {
         // Optional fields, tried together and given up one by one from the end.
-        $optional = $withOptional && $model === 'product.product' ? ['qty_available', 'standard_price'] : [];
+        // free_qty is on hand minus what confirmed orders have reserved: what can still be sold.
+        $optional = $withOptional && $model === 'product.product' ? ['qty_available', 'standard_price', 'free_qty'] : [];
         $records = [];
         $offset = 0;
 
@@ -374,6 +378,94 @@ class OdooService extends BaseIntegrationService
         }
 
         return $map;
+    }
+
+    /**
+     * A channel sale as a confirmed Odoo sale order, so Odoo reserves the stock and the team
+     * delivers and invoices it there. The order's client reference is the channel order, so
+     * running this again finds the same sale order instead of making a second one.
+     */
+    public function writeSaleOrder(Store $erp, Order $order, string $customerName, array $lines): string
+    {
+        $reference = mb_substr($customerName.' '.$order->external_id, 0, 255);
+        $existing = $this->call($erp, 'sale.order', 'search_read', [
+            'domain' => [['client_order_ref', '=', $reference]],
+            'fields' => ['state'],
+            'limit' => 1,
+        ]);
+        if ($existing !== []) {
+            $id = (int) $existing[0]['id'];
+            if (in_array($existing[0]['state'] ?? '', ['draft', 'sent'], true)) {
+                $this->execute($erp, 'sale.order', 'action_confirm', [[$id]], ['ids' => [$id]]);
+            }
+
+            return (string) $id;
+        }
+
+        $values = [
+            'partner_id' => $this->channelPartner($erp, $customerName),
+            'client_order_ref' => $reference,
+            'origin' => $reference,
+            'order_line' => array_map(fn (array $line) => [0, 0, [
+                'product_id' => (int) $line['erp_product_id'],
+                'product_uom_qty' => $line['quantity'],
+                'price_unit' => $line['price'],
+            ]], $lines),
+        ];
+        $created = $this->execute($erp, 'sale.order', 'create', [$values], ['vals_list' => [$values]]);
+        $id = (int) (is_array($created) ? ($created[0] ?? 0) : $created);
+        if ($id <= 0) {
+            throw new RuntimeException('Odoo did not return the new sale order.');
+        }
+        $this->execute($erp, 'sale.order', 'action_confirm', [[$id]], ['ids' => [$id]]);
+
+        return (string) $id;
+    }
+
+    public function cancelSaleOrder(Store $erp, string $reference): void
+    {
+        $id = (int) $reference;
+        $this->execute($erp, 'sale.order', 'action_cancel', [[$id]], ['ids' => [$id]]);
+    }
+
+    /** One customer per channel ("Trendyol"), as channels invoice the buyer in their own name. */
+    private function channelPartner(Store $erp, string $name): int
+    {
+        $found = $this->call($erp, 'res.partner', 'search_read', [
+            'domain' => [['name', '=', $name], ['is_company', '=', true]],
+            'fields' => ['id'],
+            'limit' => 1,
+        ]);
+        if ($found !== []) {
+            return (int) $found[0]['id'];
+        }
+        $values = ['name' => $name, 'is_company' => true];
+        $created = $this->execute($erp, 'res.partner', 'create', [$values], ['vals_list' => [$values]]);
+
+        return (int) (is_array($created) ? ($created[0] ?? 0) : $created);
+    }
+
+    /**
+     * A model method that changes data. The classic API takes positional arguments; Odoo 19's
+     * JSON-2 API takes named ones, so both are given.
+     */
+    protected function execute(Store $store, string $model, string $method, array $args, array $kwargs): mixed
+    {
+        $session = $this->session($store);
+
+        if ($session['transport'] === 'json2') {
+            $response = $this->http($session)->withToken($session['key'])
+                ->post("{$session['base']}/json/2/{$model}/{$method}", $kwargs);
+            if ($response->failed()) {
+                throw new RuntimeException("Odoo refused {$model}.{$method}: ".$this->errorText($response->json(), $response->status()));
+            }
+
+            return $response->json();
+        }
+
+        return $this->rpc($session, 'object', 'execute_kw', [
+            $session['db'], $session['uid'], $session['key'], $model, $method, $args,
+        ]);
     }
 
     /** One model method call, over whichever transport this Odoo answers on. */

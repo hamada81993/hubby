@@ -26,6 +26,8 @@ class Order extends Model
         // Shipping & fulfilment (spec 04 §3.12)
         'payment_method', 'is_cod', 'cod_amount', 'shipping_total', 'fulfillment_status',
         'shipments_count',
+        // Written to the ERP as a sale order (WriteErpSaleOrderJob)
+        'erp_ref', 'erp_status', 'erp_error', 'erp_attempts',
     ];
 
     protected $casts = [

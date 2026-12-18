@@ -12,6 +12,7 @@ use App\Models\SyncLog;
 use App\Services\Catalogue\OdooExtrasSync;
 use App\Services\Integrations\IntegrationFactory;
 use App\Services\Integrations\OdooService;
+use App\Services\Inventory\StockReservations;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -56,6 +57,7 @@ class SyncProductsJob implements ShouldQueue
         try {
             $this->store->refresh();
             $canUpdateStock = $this->store->is_master || ! Store::where('organization_id', $this->store->organization_id)->where('is_master', true)->exists();
+            $readStartedAt = now();
             $service = $this->getService();
             $products = $service->fetchProducts($this->store);
             $this->categories = $service instanceof OdooService ? $this->syncOdooCategories($service) : [];
@@ -92,6 +94,10 @@ class SyncProductsJob implements ShouldQueue
             ]);
             $log->update(['status' => 'success', 'message' => $notes === [] ? null : implode(' ', $notes)]);
             $this->store->update(['status' => 'connected', 'last_synced_at' => now()]);
+            if ($this->store->is_master) {
+                // Sales the ERP had confirmed before this read are in its numbers now.
+                app(StockReservations::class)->settle($this->store->organization_id, $readStartedAt);
+            }
         } catch (\Throwable $e) {
             Log::error("SyncProductsJob failed for store {$this->store->id}: ".$e->getMessage());
             $log->update(['status' => 'failed', 'message' => $e->getMessage() ?: get_class($e)]);

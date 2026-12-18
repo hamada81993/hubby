@@ -6,7 +6,10 @@ use App\Models\InventoryLog;
 use App\Models\ProductVariant;
 use App\Models\Store;
 use App\Models\SyncLog;
+use App\Services\Catalogue\OdooExtrasSync;
 use App\Services\Integrations\IntegrationFactory;
+use App\Services\Integrations\OdooService;
+use App\Services\Inventory\StockReservations;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -58,6 +61,7 @@ class SyncInventoryJob implements ShouldQueue
         ]);
 
         try {
+            $readStartedAt = now();
             $service = $this->getService();
             $inventory = $service->fetchInventory($this->store);
 
@@ -86,8 +90,11 @@ class SyncInventoryJob implements ShouldQueue
                 }
             }
 
-            if ($service instanceof \App\Services\Integrations\OdooService) {
-                (new \App\Services\Catalogue\OdooExtrasSync($service))->warehouses($this->store);
+            // Sales the ERP had confirmed before this read are in its numbers now.
+            app(StockReservations::class)->settle($this->store->organization_id, $readStartedAt);
+
+            if ($service instanceof OdooService) {
+                (new OdooExtrasSync($service))->warehouses($this->store);
             }
 
             $log->update(['status' => 'success']);

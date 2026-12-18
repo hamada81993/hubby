@@ -5,10 +5,12 @@ namespace App\Jobs;
 use App\Models\Notification;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\PlatformProduct;
 use App\Models\Store;
 use App\Models\SyncLog;
 use App\Services\Catalogue\ChannelCatalogue;
 use App\Services\Integrations\IntegrationFactory;
+use App\Services\Inventory\StockReservations;
 use App\Services\Shipping\AddressExtractor;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -140,6 +142,12 @@ class SyncOrdersJob implements ShouldQueue
                             'price' => $itemData['price'],
                         ]
                     );
+                }
+
+                // A sale on a selling channel: hold its stock everywhere at once, then write it
+                // to the ERP so the ERP's stock goes down too. A cancellation gives it back.
+                if (! $this->store->is_master) {
+                    $this->holdAndWrite($order, $previousStatus);
                 }
 
                 // Capture the ship-to address (normalized + city-canonicalized) so shipping has a
@@ -405,6 +413,33 @@ class SyncOrdersJob implements ShouldQueue
         return $data;
     }
 
+    /** Statuses that mean the channel cancelled the order. */
+    private const CANCELLED = ['cancelled', 'canceled', 'unsupplied'];
+
+    protected function holdAndWrite(Order $order, ?string $previousStatus): void
+    {
+        $cancelled = in_array(strtolower((string) $order->status), self::CANCELLED, true);
+        $wasCancelled = $previousStatus !== null && in_array(strtolower($previousStatus), self::CANCELLED, true);
+        $reservations = app(StockReservations::class);
+
+        // Only sales made after the channel was connected: its first sync brings older orders
+        // that the ERP has handled already, and they must not be written or held again.
+        $placedAt = $order->placed_at ?? $order->created_at;
+        $isNewSale = $order->wasRecentlyCreated && $placedAt && $placedAt->gte($this->store->created_at);
+
+        if (! $cancelled && $isNewSale && $order->erp_status === null) {
+            $order->load('items', 'store');
+            $reservations->hold($order);
+            $order->update(['erp_status' => 'pending']);
+            WriteErpSaleOrderJob::dispatch($order->id);
+        } elseif ($cancelled && ! $wasCancelled && $order->erp_status !== null) {
+            $reservations->release($order);
+            if ($order->erp_ref) {
+                WriteErpSaleOrderJob::dispatch($order->id, true);
+            }
+        }
+    }
+
     /**
      * Manual stock allocation: the merchant set how many units this channel may sell, so a new
      * order there uses up that number. Without this the next stock push would offer the full
@@ -418,7 +453,7 @@ class SyncOrdersJob implements ShouldQueue
             return;
         }
 
-        $listing = \App\Models\PlatformProduct::where('store_id', $this->store->id)
+        $listing = PlatformProduct::where('store_id', $this->store->id)
             ->whereNotNull('allocated_quantity')
             ->whereHas('productVariant', fn ($q) => $q->where('sku', $sku))
             ->first();
