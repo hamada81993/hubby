@@ -288,6 +288,46 @@ class OdooProductSyncTest extends TestCase
         $this->assertSame(['sale.order.search_read'], $calls);
     }
 
+    public function test_a_channel_product_is_created_in_odoo_tracked_and_found_again(): void
+    {
+        $calls = [];
+        $existing = [];
+        Http::fake(function (Request $request) use (&$calls, &$existing) {
+            if (str_contains($request->url(), '/json/2/')) {
+                return Http::response('Not found', 404);
+            }
+            $params = $request['params'];
+            if ($params['service'] === 'common') {
+                return Http::response(['jsonrpc' => '2.0', 'result' => 7]);
+            }
+            [, , , $model, $method, $args] = $params['args'];
+            $calls[] = "{$model}.{$method}";
+            if ("{$model}.{$method}" === 'product.template.create' && isset($args[0]['is_storable'])) {
+                // Odoo 17 has no is_storable.
+                return Http::response(['jsonrpc' => '2.0', 'error' => ['message' => 'Odoo Server Error', 'data' => ['message' => "Invalid field 'is_storable' on model 'product.template'"]]]);
+            }
+            if ("{$model}.{$method}" === 'product.template.create') {
+                $this->assertSame(['name' => 'Mouse', 'default_code' => 'NEW-1', 'list_price' => 50.0, 'sale_ok' => true, 'type' => 'product'], $args[0]);
+            }
+            $result = match ("{$model}.{$method}") {
+                'product.product.search_read' => str_contains(json_encode($args), 'product_tmpl_id') ? [['id' => 88]] : $existing,
+                'product.template.create' => 41,
+                default => true,
+            };
+
+            return Http::response(['jsonrpc' => '2.0', 'result' => $result]);
+        });
+        $store = $this->odooStore('erp.example.com?db=acme');
+
+        $this->assertSame('88', app(OdooService::class)->createProduct($store, 'NEW-1', 'Mouse', 50.0));
+        $this->assertSame(['product.product.search_read', 'product.template.create', 'product.template.create', 'product.product.search_read'], $calls);
+
+        $calls = [];
+        $existing = [['id' => 88]];
+        $this->assertSame('88', (new OdooService)->createProduct($store, 'NEW-1', 'Mouse', 50.0));
+        $this->assertSame(['product.product.search_read'], $calls, 'Already there: nothing is made twice.');
+    }
+
     public function test_a_rejected_key_marks_the_store_as_failed_with_a_reason(): void
     {
         Http::fake(['*' => Http::response(['message' => 'Invalid apikey'], 401)]);

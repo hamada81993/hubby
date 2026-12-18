@@ -18,6 +18,8 @@ interface Setup {
   prices_include_vat: boolean | null;
   erp_warehouse_id: number | null;
   sale_reduces_all_channels: boolean;
+  new_products: 'off' | 'review' | 'auto';
+  has_erp_master: boolean;
   organization_prices_include_vat: boolean;
   push: { variants: number; matched: number; unmatched: number };
   all_variants: number;
@@ -83,6 +85,7 @@ export default function StoreSetupModal({ store, onClose }: { store: { id: numbe
           prices_include_vat: setup.prices_include_vat,
           erp_warehouse_id: setup.erp_warehouse_id,
           sale_reduces_all_channels: setup.sale_reduces_all_channels,
+          new_products: setup.new_products,
         }),
       });
       onClose();
@@ -194,6 +197,30 @@ export default function StoreSetupModal({ store, onClose }: { store: { id: numbe
                   </select>
                 </label>
               )}
+
+              <div>
+                <p className="text-sm font-bold">{l('Products on this store that Hubby does not have', 'المنتجات اللي على المتجر ده ومش في Hubby')}</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {setup.has_erp_master
+                    ? l('Your ERP keeps names, prices and stock: this store never changes the products you have, whatever you pick.', 'الـ ERP هو اللي بيحدد الأسماء والأسعار والمخزون: المتجر ده عمره ما هيغيّر منتجاتك الموجودة، أياً كان اختيارك.')
+                    : l('Checked every hour.', 'بتتراجع كل ساعة.')}
+                </p>
+                <div className="mt-3 grid grid-cols-1 gap-2">
+                  {([
+                    ['review', l('List them for me to decide', 'اعرضهم عليّا أقرر'), l('On Products → New from stores: link each to one you have, or create it.', 'في المنتجات ← جديد من المتاجر: تربط كل واحد بمنتج عندك أو تعمله جديد.')],
+                    ['auto', l('Link or create them by themselves', 'اربطهم أو اعملهم لوحدك'), l('Same code: linked. New code: created in Hubby and your ERP.', 'نفس الكود: بيتربط. كود جديد: بيتعمل في Hubby والـ ERP.')],
+                    ['off', l('Ignore them', 'تجاهلهم'), l('This store only receives what Hubby sends it.', 'المتجر ده بياخد اللي Hubby بيبعته بس.')],
+                  ] as const).map(([value, label, hint]) => (
+                    <label key={value} className="flex cursor-pointer items-start gap-3 rounded-xl border border-border p-3 text-sm">
+                      <input type="radio" name="new_products" className="mt-0.5 h-4 w-4 accent-[var(--action)]" checked={setup.new_products === value} onChange={() => setSetup({ ...setup, new_products: value })} />
+                      <span>
+                        <span className="block font-bold">{label}</span>
+                        <span className="mt-0.5 block text-xs text-muted-foreground">{hint}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </div>
 
               <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border p-3 text-sm">
                 <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--action)]" checked={setup.sale_reduces_all_channels} onChange={(e) => setSetup({ ...setup, sale_reduces_all_channels: e.target.checked })} />

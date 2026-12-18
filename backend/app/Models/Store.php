@@ -29,6 +29,7 @@ class Store extends Model
         'push_scope',
         'erp_warehouse_id',
         'prices_include_vat',
+        'new_products',
     ];
 
     /** Hubby sends stock and prices for every product, or only for those chosen for this store. */
@@ -48,6 +49,27 @@ class Store extends Model
         'safety_stock' => 'integer',
         'prices_include_vat' => 'boolean',
     ];
+
+    public const NEW_PRODUCTS_MODES = ['off', 'review', 'auto'];
+
+    /**
+     * What happens to a product this store has and Hubby does not. Beside an ERP master the
+     * merchant reviews it by default; a store that is the source of products creates it.
+     */
+    public function newProductsMode(): string
+    {
+        if ($this->new_products !== null) {
+            return $this->new_products;
+        }
+
+        return ! $this->is_master && $this->hasErpMaster() ? 'review' : 'auto';
+    }
+
+    /** Another store of this organization (an ERP) owns names, prices and stock. */
+    public function hasErpMaster(): bool
+    {
+        return ! $this->is_master && self::where('organization_id', $this->organization_id)->where('is_master', true)->exists();
+    }
 
     /** Products chosen for this store, or taken out of a chosen category (excluded). */
     public function pushVariants(): BelongsToMany

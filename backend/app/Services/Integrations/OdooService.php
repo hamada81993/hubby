@@ -5,6 +5,7 @@ namespace App\Services\Integrations;
 use App\Models\Integration;
 use App\Models\Order;
 use App\Models\Store;
+use App\Services\Erp\WritesProducts;
 use App\Services\Erp\WritesSalesOrders;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -22,7 +23,7 @@ use RuntimeException;
  * key. Older versions use the classic JSON-RPC external API, which also needs the database
  * name and the login.
  */
-class OdooService extends BaseIntegrationService implements WritesSalesOrders
+class OdooService extends BaseIntegrationService implements WritesProducts, WritesSalesOrders
 {
     private const PAGE = 200;
 
@@ -427,6 +428,50 @@ class OdooService extends BaseIntegrationService implements WritesSalesOrders
     {
         $id = (int) $reference;
         $this->execute($erp, 'sale.order', 'action_cancel', [[$id]], ['ids' => [$id]]);
+    }
+
+    public function createProduct(Store $erp, string $sku, string $name, float $price): string
+    {
+        $existing = $this->call($erp, 'product.product', 'search_read', [
+            'domain' => [['default_code', '=', $sku]],
+            'fields' => ['id'],
+            'limit' => 1,
+            'context' => ['active_test' => false],
+        ]);
+        if ($existing !== []) {
+            return (string) $existing[0]['id'];
+        }
+
+        $values = ['name' => $name, 'default_code' => $sku, 'list_price' => $price, 'sale_ok' => true];
+        // Stock is tracked: is_storable from Odoo 18, type "product" before it. Whichever this
+        // Odoo does not know is dropped; the product is still made, untracked, as a last resort.
+        $template = null;
+        foreach ([['is_storable' => true], ['type' => 'product'], []] as $tracking) {
+            $attempt = $values + $tracking;
+            try {
+                $created = $this->execute($erp, 'product.template', 'create', [$attempt], ['vals_list' => [$attempt]]);
+                $template = (int) (is_array($created) ? ($created[0] ?? 0) : $created);
+                break;
+            } catch (RuntimeException $e) {
+                $field = array_key_first($tracking);
+                if ($field === null || ! str_contains($e->getMessage(), $field) && ! str_contains(strtolower($e->getMessage()), 'wrong value')) {
+                    throw $e;
+                }
+            }
+        }
+        if (! $template) {
+            throw new RuntimeException('Odoo did not return the new product.');
+        }
+        $variant = $this->call($erp, 'product.product', 'search_read', [
+            'domain' => [['product_tmpl_id', '=', $template]],
+            'fields' => ['id'],
+            'limit' => 1,
+        ]);
+        if ($variant === []) {
+            throw new RuntimeException('Odoo made the product but returned no variant for it.');
+        }
+
+        return (string) $variant[0]['id'];
     }
 
     /** One customer per channel ("Trendyol"), as channels invoice the buyer in their own name. */

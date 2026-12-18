@@ -20,7 +20,8 @@ import {
   ArrowDown,
   ArrowUpDown,
   Send,
-  Ban
+  Ban,
+  Inbox
 } from 'lucide-react';
 import ChannelPushModal from '@/components/products/ChannelPushModal';
 import { cn } from '@/lib/utils';
@@ -31,7 +32,7 @@ import Modal from '@/components/ui/Modal';
 import { useToast } from '@/components/ui/Toast';
 import { useStores } from '@/components/providers/StoresProvider';
 import ConnectPrompt from '@/components/ui/ConnectPrompt';
-import { useT } from '@/i18n';
+import { useI18n, useT } from '@/i18n';
 
 const PER_PAGE = 50;
 
@@ -52,6 +53,9 @@ type ProductSummary = {
 
 export default function ProductsPage() {
   const t = useT();
+  const { locale } = useI18n();
+  // Products the stores have and Hubby does not, waiting for a decision.
+  const [fromStores, setFromStores] = useState(0);
   const router = useRouter();
   const { toast } = useToast();
   const { hasConnectedStore, stores } = useStores();
@@ -224,6 +228,11 @@ export default function ProductsPage() {
   }, [search, filter, page, sort]);
 
   useEffect(() => { fetchSummary(); }, []);
+  useEffect(() => {
+    api.get('/channel-listings', { params: { per_page: 10 } })
+      .then((res) => setFromStores(Number(res.data?.counts?.new ?? 0)))
+      .catch(() => {});
+  }, []);
 
   const cards: { key: ProductFilter | null; label: string; value: number | undefined; hint?: string; tone?: string }[] = [
     { key: null, label: t('products.list.cardTotal'), value: summary?.total },
@@ -242,6 +251,12 @@ export default function ProductsPage() {
           <p className="text-muted-foreground text-sm">{t('products.list.subtitle')}</p>
         </div>
         <div className="flex items-center gap-3">
+          {fromStores > 0 && (
+            <Button variant="outline" size="sm" onClick={() => router.push('/products/from-stores')}>
+              <Inbox size={16} className="me-2" />
+              {locale === 'ar' ? `جديد من المتاجر (${fromStores})` : `New from stores (${fromStores})`}
+            </Button>
+          )}
           <Button 
             variant="outline" 
             size="sm" 

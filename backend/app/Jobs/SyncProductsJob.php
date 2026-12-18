@@ -9,6 +9,7 @@ use App\Models\ProductCost;
 use App\Models\ProductVariant;
 use App\Models\Store;
 use App\Models\SyncLog;
+use App\Services\Catalogue\ChannelListings;
 use App\Services\Catalogue\OdooExtrasSync;
 use App\Services\Integrations\IntegrationFactory;
 use App\Services\Integrations\OdooService;
@@ -64,9 +65,11 @@ class SyncProductsJob implements ShouldQueue
 
             // One product the platform sends badly must not stop the rest: it is skipped and named.
             $skipped = [];
+            // Beside an ERP the channel only links: it never renames, reprices or creates.
+            $erpLeads = $this->store->hasErpMaster();
             foreach ($products as $productData) {
                 try {
-                    $this->saveProduct($productData, $canUpdateStock);
+                    $erpLeads ? $this->seeChannelProduct($productData) : $this->saveProduct($productData, $canUpdateStock);
                 } catch (\Throwable $e) {
                     $skipped[] = ($productData['default_code'] ?? $productData['sku'] ?? $productData['id'] ?? '?').': '.$e->getMessage();
                     Log::warning("SyncProductsJob skipped a product for store {$this->store->id}: ".$e->getMessage());
@@ -102,6 +105,29 @@ class SyncProductsJob implements ShouldQueue
             Log::error("SyncProductsJob failed for store {$this->store->id}: ".$e->getMessage());
             $log->update(['status' => 'failed', 'message' => $e->getMessage() ?: get_class($e)]);
             $this->store->update(['status' => 'error']);
+        }
+    }
+
+    private function seeChannelProduct(array $productData): void
+    {
+        $mapped = $this->mapProductData($productData);
+        $variants = $mapped['variants'] ?? [];
+        if ($variants === []) {
+            $variants = [[
+                'external_id' => (string) ($productData['id'] ?? $mapped['sku']),
+                'name' => $mapped['name'], 'sku' => $mapped['sku'], 'price' => $mapped['price'], 'stock' => $mapped['stock'],
+            ]];
+        }
+        foreach ($variants as $variant) {
+            app(ChannelListings::class)->see($this->store, [
+                'external_id' => (string) ($variant['external_id'] ?? $variant['sku']),
+                'sku' => $variant['sku'] ?? null,
+                // A variant named only by its option ("Red") is listed with its product's name.
+                'name' => count($variants) > 1 ? trim($mapped['name'].' '.($variant['name'] ?? '')) : $mapped['name'],
+                'price' => $variant['price'] ?? $mapped['price'],
+                'stock' => $variant['stock'] ?? 0,
+                'image_url' => $mapped['image_url'] ?? null,
+            ]);
         }
     }
 
