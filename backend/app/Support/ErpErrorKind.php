@@ -35,7 +35,9 @@ final class ErpErrorKind
             'tax' => 'The ERP refused the tax on a line. Check the product\'s taxes in the ERP.',
             'warehouse' => 'The ERP refused the warehouse. Check the ERP warehouse chosen in this store\'s setup.',
             'connection' => 'Hubby could not reach the ERP. It keeps trying.',
-            default => 'The ERP refused it: '.mb_substr((string) $message, 0, 200),
+            // The ERP's own words can carry server or database details: they are shown only
+            // cleaned, on Operations (detail), never in this sentence or a notification.
+            default => 'The ERP refused it. The reason is on Operations, under orders not in the ERP.',
         };
     }
 }
