@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Jobs\SyncProductsJob;
+use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductCost;
 use App\Models\ProductVariant;
@@ -204,6 +205,39 @@ class OdooProductSyncTest extends TestCase
         $writeDate = '2026-12-02 09:00:00';
         (new SyncProductsJob($store))->handle();
         $this->assertSame(2, $imageReads);
+    }
+
+    public function test_categories_come_from_odoo_with_their_parents(): void
+    {
+        $categories = [
+            ['id' => 1, 'name' => 'All', 'complete_name' => 'All', 'parent_id' => false],
+            ['id' => 9, 'name' => 'Laptops', 'complete_name' => 'All / Laptops', 'parent_id' => [1, 'All']],
+        ];
+        Http::fake(function (Request $request) use (&$categories) {
+            if (str_ends_with($request->url(), '/res.users/context_get')) {
+                return Http::response(['lang' => 'en_US']);
+            }
+            if (str_contains($request->url(), 'product.category')) {
+                return Http::response($categories);
+            }
+
+            return Http::response(str_contains($request->url(), 'product.template')
+                ? [['id' => 5, 'name' => 'Laptop 250', 'default_code' => 'LT-250', 'barcode' => false, 'list_price' => 2880.0, 'description_sale' => false, 'categ_id' => [9, 'All / Laptops']]]
+                : [['id' => 50, 'product_tmpl_id' => [5, 'Laptop 250'], 'display_name' => 'Laptop 250', 'default_code' => 'LT-250', 'barcode' => false, 'lst_price' => 2880.0, 'qty_available' => 3.0]]);
+        });
+
+        $store = $this->odooStore('acme.odoo.com');
+        (new SyncProductsJob($store))->handle();
+
+        $laptops = Category::where('name', 'All / Laptops')->firstOrFail();
+        $this->assertSame('All', $laptops->parent->name);
+        $this->assertSame($laptops->id, Product::where('sku', 'LT-250')->value('category_id'));
+
+        // Renamed in Odoo: the same category is updated, not duplicated.
+        $categories[1]['complete_name'] = 'All / Notebooks';
+        (new SyncProductsJob($store))->handle();
+        $this->assertSame(2, Category::count());
+        $this->assertSame('All / Notebooks', $laptops->fresh()->name);
     }
 
     public function test_a_rejected_key_marks_the_store_as_failed_with_a_reason(): void

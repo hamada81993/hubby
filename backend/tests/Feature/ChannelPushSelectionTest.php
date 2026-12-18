@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Jobs\PushInventoryJob;
 use App\Jobs\PushPricesJob;
+use App\Models\Category;
 use App\Models\PlatformProduct;
 use App\Models\PriceList;
 use App\Models\Product;
@@ -121,6 +122,32 @@ class ChannelPushSelectionTest extends TestCase
         // Switching to every product shows the full count.
         $this->withHeaders($this->headers)->putJson("/api/stores/{$this->trendyol->id}/setup", ['push_scope' => 'all'])
             ->assertOk()->assertJsonPath('push_scope', 'all')->assertJsonPath('push.variants', 2);
+    }
+
+    public function test_a_chosen_category_sends_its_products_and_those_under_it_except_one_taken_out(): void
+    {
+        $all = Category::create(['organization_id' => $this->org->id, 'name' => 'All', 'slug' => 'all']);
+        $laptops = Category::create(['organization_id' => $this->org->id, 'name' => 'All / Laptops', 'slug' => 'laptops', 'parent_id' => $all->id]);
+        $this->chosen->update(['category_id' => $laptops->id]);
+        $this->other->update(['category_id' => $laptops->id]);
+        $outside = Product::create(['organization_id' => $this->org->id, 'name' => 'Outside', 'sku' => 'OU', 'price' => 1]);
+        $outside->variants()->create(['sku' => 'OU-1', 'price' => 1, 'stock' => 1]);
+        Queue::fake();
+
+        $this->withHeaders($this->headers)->putJson("/api/stores/{$this->trendyol->id}/setup", ['push_category_ids' => [$all->id]])
+            ->assertOk()->assertJsonPath('push.variants', 2)->assertJsonPath('push_category_ids', [$all->id]);
+
+        // Taken out of the category on Products.
+        $this->withHeaders($this->headers)->postJson("/api/stores/{$this->trendyol->id}/push-items", ['action' => 'remove', 'product_ids' => [$this->other->id]])
+            ->assertOk()->assertJsonPath('push.variants', 1);
+
+        $this->assertContains('Trendyol', $this->reached($this->chosen->variants()->first()));
+        $this->assertNotContains('Trendyol', $this->reached($this->other->variants()->first()));
+        $this->assertNotContains('Trendyol', $this->reached($outside->variants()->first()));
+
+        // A product added to the category later is sent too.
+        $later = Product::create(['organization_id' => $this->org->id, 'name' => 'Later', 'sku' => 'LA', 'price' => 1, 'category_id' => $laptops->id]);
+        $this->assertContains('Trendyol', $this->reached($later->variants()->create(['sku' => 'LA-1', 'price' => 1, 'stock' => 1])));
     }
 
     public function test_prices_go_only_to_chosen_products(): void

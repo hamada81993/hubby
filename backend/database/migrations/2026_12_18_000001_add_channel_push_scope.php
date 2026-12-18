@@ -23,13 +23,26 @@ return new class extends Migration
             $table->id();
             $table->foreignId('store_id')->constrained()->cascadeOnDelete();
             $table->foreignId('product_variant_id')->constrained()->cascadeOnDelete();
+            // A product taken out of a chosen category: never sent while this row says so.
+            $table->boolean('excluded')->default(false);
             $table->timestamps();
             $table->unique(['store_id', 'product_variant_id']);
+        });
+
+        // Whole categories chosen for a store: every product in them (and under them) is sent,
+        // including products added to them later.
+        Schema::create('store_push_categories', function (Blueprint $table) {
+            $table->id();
+            $table->foreignId('store_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('category_id')->constrained()->cascadeOnDelete();
+            $table->timestamps();
+            $table->unique(['store_id', 'category_id']);
         });
     }
 
     public function down(): void
     {
+        Schema::dropIfExists('store_push_categories');
         Schema::dropIfExists('store_push_items');
         Schema::table('stores', function (Blueprint $table) {
             $table->dropColumn('push_scope');

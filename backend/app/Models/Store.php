@@ -46,10 +46,61 @@ class Store extends Model
         'safety_stock' => 'integer',
     ];
 
-    /** Products chosen to be sent to this store when push_scope is "selected". */
+    /** Products chosen for this store, or taken out of a chosen category (excluded). */
     public function pushVariants(): BelongsToMany
     {
-        return $this->belongsToMany(ProductVariant::class, 'store_push_items')->withTimestamps();
+        return $this->belongsToMany(ProductVariant::class, 'store_push_items')->withPivot('excluded')->withTimestamps();
+    }
+
+    /** Whole categories chosen for this store. */
+    public function pushCategories(): BelongsToMany
+    {
+        return $this->belongsToMany(Category::class, 'store_push_categories')->withTimestamps();
+    }
+
+    /** Variant ids this store is sent, worked out once per loaded store. */
+    private ?array $pushSet = null;
+
+    /**
+     * The variants Hubby sends stock and prices to on this store, or null for every variant.
+     * A variant is sent when it was chosen itself or its product's category (or a category
+     * above it) was chosen, unless it was taken out.
+     *
+     * @return array<int, true>|null variant id => true
+     */
+    public function pushVariantIds(): ?array
+    {
+        if ($this->is_master || $this->push_scope !== self::PUSH_SELECTED) {
+            return null;
+        }
+        if ($this->pushSet !== null) {
+            return $this->pushSet;
+        }
+
+        $categoryIds = $this->pushCategories()->pluck('categories.id')->all();
+        if ($categoryIds !== []) {
+            // Add every category under a chosen one.
+            $children = Category::where('organization_id', $this->organization_id)->whereNotNull('parent_id')
+                ->pluck('parent_id', 'id')->groupBy(fn ($parent) => $parent, preserveKeys: true)
+                ->map(fn ($group) => array_keys($group->all()));
+            for ($i = 0; $i < count($categoryIds); $i++) {
+                foreach ($children[$categoryIds[$i]] ?? [] as $child) {
+                    if (! in_array($child, $categoryIds, true)) {
+                        $categoryIds[] = $child;
+                    }
+                }
+            }
+        }
+
+        $rows = $this->pushVariants()->get(['product_variants.id']);
+        $excluded = $rows->filter(fn ($v) => $v->pivot->excluded)->pluck('id')->flip();
+        $ids = $rows->reject(fn ($v) => $v->pivot->excluded)->pluck('id')->all();
+        if ($categoryIds !== []) {
+            $ids = array_merge($ids, ProductVariant::whereHas('product', fn ($q) => $q
+                ->where('organization_id', $this->organization_id)->whereIn('category_id', $categoryIds))->pluck('id')->all());
+        }
+
+        return $this->pushSet = collect($ids)->reject(fn ($id) => isset($excluded[$id]))->flip()->map(fn () => true)->all();
     }
 
     /**
@@ -58,11 +109,9 @@ class Store extends Model
      */
     public function pushes(ProductVariant $variant): bool
     {
-        if ($this->is_master || $this->push_scope !== self::PUSH_SELECTED) {
-            return true;
-        }
+        $ids = $this->pushVariantIds();
 
-        return $this->pushVariants()->where('product_variants.id', $variant->id)->exists();
+        return $ids === null || isset($ids[$variant->id]);
     }
 
     /** Warehouses whose stock this store sells. None chosen means the whole stock. */

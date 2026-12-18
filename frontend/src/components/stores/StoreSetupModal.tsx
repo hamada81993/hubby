@@ -14,6 +14,7 @@ interface Setup {
   price_list_id: number | null;
   is_master: boolean;
   push_scope: 'all' | 'selected';
+  push_category_ids: number[];
   push: { variants: number; matched: number; unmatched: number };
   all_variants: number;
   options: {
@@ -21,6 +22,7 @@ interface Setup {
     channel_warehouses_error: string | null;
     warehouses: { id: number; name: string; code: string }[];
     price_lists: { id: number; name: string; currency: string | null }[];
+    categories: { id: number; name: string; parent_id: number | null; products_count: number }[];
   };
 }
 
@@ -36,6 +38,7 @@ export default function StoreSetupModal({ store, onClose }: { store: { id: numbe
   const l = (en: string, ar: string) => (locale === 'ar' ? ar : en);
   const [setup, setSetup] = useState<Setup | null>(null);
   const [savedScope, setSavedScope] = useState<'all' | 'selected' | null>(null);
+  const [savedCategories, setSavedCategories] = useState<number[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -44,7 +47,7 @@ export default function StoreSetupModal({ store, onClose }: { store: { id: numbe
     setError('');
     if (!store) return;
     api.get(`/stores/${store.id}/setup`)
-      .then((res) => { setSetup(res.data); setSavedScope(res.data.push_scope); })
+      .then((res) => { setSetup(res.data); setSavedScope(res.data.push_scope); setSavedCategories(res.data.push_category_ids); })
       .catch(() => setError(l('Could not load this store’s setup.', 'تعذر تحميل إعداد هذا المتجر.')));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [store?.id]);
@@ -57,6 +60,11 @@ export default function StoreSetupModal({ store, onClose }: { store: { id: numbe
       `Hubby will send the stock of all ${setup.all_variants} products to ${store.name}. Continue?`,
       `سيرسل Hubby مخزون كل المنتجات (${setup.all_variants}) إلى ${store.name}. متابعة؟`,
     ))) return;
+    const added = setup.push_scope === 'selected' ? setup.options.categories.filter((c) => setup.push_category_ids.includes(c.id) && !savedCategories.includes(c.id)) : [];
+    if (!setup.is_master && added.length > 0 && !window.confirm(l(
+      `Hubby will send the stock of the products in ${added.map((c) => c.name).join(', ')} (${added.reduce((n, c) => n + c.products_count, 0)} directly in them, plus any in categories under them) to ${store.name}. Continue?`,
+      `سيرسل Hubby مخزون منتجات ${added.map((c) => c.name).join('، ')} (${added.reduce((n, c) => n + c.products_count, 0)} منتج فيها مباشرة، ومعها ما تحتها) إلى ${store.name}. متابعة؟`,
+    ))) return;
     setSaving(true);
     setError('');
     try {
@@ -65,7 +73,7 @@ export default function StoreSetupModal({ store, onClose }: { store: { id: numbe
         channel_warehouse: setup.channel_warehouse,
         warehouse_ids: setup.warehouse_ids,
         price_list_id: setup.price_list_id,
-        ...(setup.is_master ? {} : { push_scope: setup.push_scope }),
+        ...(setup.is_master ? {} : { push_scope: setup.push_scope, push_category_ids: setup.push_category_ids }),
       });
       onClose();
     } catch (err: any) {
@@ -76,6 +84,11 @@ export default function StoreSetupModal({ store, onClose }: { store: { id: numbe
       setSaving(false);
     }
   };
+
+  const toggleCategory = (id: number) => setSetup((s) => s && ({
+    ...s,
+    push_category_ids: s.push_category_ids.includes(id) ? s.push_category_ids.filter((c) => c !== id) : [...s.push_category_ids, id],
+  }));
 
   const toggleWarehouse = (id: number) => setSetup((s) => s && ({
     ...s,
@@ -154,6 +167,29 @@ export default function StoreSetupModal({ store, onClose }: { store: { id: numbe
                   </label>
                 ))}
               </div>
+              {setup.push_scope === 'selected' && (
+                <div className="mt-3">
+                  <p className="text-xs font-bold">{l('Whole categories', 'كاتيجوريز كاملة')}</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {l('Every product in a ticked category, and in the ones under it, is sent, including products added later. Take one out on Products with Stop sending.', 'كل منتجات الكاتيجوري المختارة وما تحتها تُرسل، ومعها أي منتج يُضاف لاحقاً. لاستثناء منتج: من صفحة المنتجات «إيقاف الإرسال».')}
+                  </p>
+                  {setup.options.categories.length === 0 ? (
+                    <p className="mt-2 rounded-xl bg-muted p-3 text-xs text-muted-foreground">
+                      {l('No categories yet. They arrive from Odoo with the next product sync.', 'لا توجد كاتيجوريز بعد. تصل من أودو مع مزامنة المنتجات القادمة.')}
+                    </p>
+                  ) : (
+                    <div className="mt-2 max-h-56 space-y-1 overflow-y-auto rounded-xl border border-border p-2">
+                      {setup.options.categories.map((c) => (
+                        <label key={c.id} className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 text-sm hover:bg-accent/40">
+                          <input type="checkbox" className="h-4 w-4 accent-[var(--action)]" checked={setup.push_category_ids.includes(c.id)} onChange={() => toggleCategory(c.id)} />
+                          <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                          <span className="text-xs text-muted-foreground tabular-nums">{c.products_count}</span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
               {setup.push_scope === savedScope && (
                 <p className="mt-2 text-xs text-muted-foreground tabular-nums">
                   {setup.push.variants === 0

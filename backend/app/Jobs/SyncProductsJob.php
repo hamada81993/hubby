@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Models\Category;
 use App\Models\PlatformProduct;
 use App\Models\Product;
 use App\Models\ProductCost;
@@ -23,6 +24,9 @@ class SyncProductsJob implements ShouldQueue
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
     protected $store;
+
+    /** Odoo category id => Hubby category id, for this run. */
+    private array $categories = [];
 
     /**
      * Create a new job instance.
@@ -54,6 +58,7 @@ class SyncProductsJob implements ShouldQueue
             $canUpdateStock = $this->store->is_master || ! Store::where('organization_id', $this->store->organization_id)->where('is_master', true)->exists();
             $service = $this->getService();
             $products = $service->fetchProducts($this->store);
+            $this->categories = $service instanceof OdooService ? $this->syncOdooCategories($service) : [];
 
             // One product the platform sends badly must not stop the rest: it is skipped and named.
             $skipped = [];
@@ -121,6 +126,9 @@ class SyncProductsJob implements ShouldQueue
         if (! $product->exists || $canUpdateStock) {
             $product->stock = $mappedData['stock'];
         }
+        if (isset($mappedData['odoo_category'], $this->categories[$mappedData['odoo_category']])) {
+            $product->category_id = $this->categories[$mappedData['odoo_category']];
+        }
         $product->save();
 
         foreach ($mappedData['variants'] as $variantData) {
@@ -187,6 +195,41 @@ class SyncProductsJob implements ShouldQueue
         } else {
             ProductCost::create($attributes + ['valid_from' => now()->toDateString()]);
         }
+    }
+
+    /**
+     * Bring Odoo's product categories in, keyed by a slug made of the store and Odoo id so a
+     * rename in Odoo updates the same category. A failure here leaves products uncategorised
+     * rather than stopping the sync.
+     *
+     * @return array<int, int> Odoo category id => Hubby category id
+     */
+    protected function syncOdooCategories(OdooService $service): array
+    {
+        try {
+            $rows = $service->fetchCategories($this->store);
+        } catch (\Throwable $e) {
+            Log::warning("SyncProductsJob could not read Odoo categories for store {$this->store->id}: ".$e->getMessage());
+
+            return [];
+        }
+
+        $map = [];
+        foreach ($rows as $row) {
+            $category = Category::firstOrNew([
+                'organization_id' => $this->store->organization_id,
+                'slug' => "odoo-{$this->store->id}-{$row['id']}",
+            ]);
+            $category->name = $row['name'] !== '' ? $row['name'] : 'Odoo category '.$row['id'];
+            $category->save();
+            $map[$row['id']] = $category->id;
+        }
+        foreach ($rows as $row) {
+            $parent = $row['parent_id'] !== null ? ($map[$row['parent_id']] ?? null) : null;
+            Category::whereKey($map[$row['id']])->update(['parent_id' => $parent]);
+        }
+
+        return $map;
     }
 
     protected function getService()

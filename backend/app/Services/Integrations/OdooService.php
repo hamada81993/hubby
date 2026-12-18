@@ -70,7 +70,7 @@ class OdooService extends BaseIntegrationService
             $store,
             'product.template',
             [['sale_ok', '=', true]],
-            ['name', 'default_code', 'barcode', 'list_price', 'description_sale'],
+            ['name', 'default_code', 'barcode', 'list_price', 'description_sale', 'categ_id'],
         );
         if ($templates === []) {
             return [];
@@ -109,6 +109,8 @@ class OdooService extends BaseIntegrationService
                     ?? $this->text($template['barcode'] ?? null)
                     ?? ($mapped[0]['sku'] ?? 'ODOO-'.$template['id']),
                 'description' => $this->text($template['description_sale'] ?? null),
+                // Odoo's product category id; SyncProductsJob turns it into a Hubby category.
+                'odoo_category' => is_array($template['categ_id'] ?? null) ? (int) $template['categ_id'][0] : null,
                 'price' => (float) ($template['list_price'] ?? 0),
                 'stock' => array_sum(array_column($mapped, 'stock')),
                 // Odoo serves images only to a signed-in session; SyncOdooImagesJob copies them to us.
@@ -345,6 +347,21 @@ class OdooService extends BaseIntegrationService
         }
 
         return $images;
+    }
+
+    /**
+     * Odoo's product categories with their parents, for choosing what each channel is sent.
+     *
+     * @return array<int, array{id: int, name: string, parent_id: ?int}>
+     */
+    public function fetchCategories(Store $store): array
+    {
+        return array_map(fn (array $row) => [
+            'id' => (int) $row['id'],
+            // "All / Saleable / Laptops" reads better in one flat list than "Laptops".
+            'name' => mb_substr($this->text($row['complete_name'] ?? null) ?? (string) ($row['name'] ?? ''), 0, 255),
+            'parent_id' => is_array($row['parent_id'] ?? null) ? (int) $row['parent_id'][0] : null,
+        ], $this->readAll($store, 'product.category', [], ['name', 'complete_name', 'parent_id']));
     }
 
     /** Which Odoo template each product variant (product.product id) belongs to. */
